@@ -64,7 +64,8 @@
   /* ---------------- ui state ---------------- */
   const ui = {
     open: new Set(),          // expanded problem ids
-    revealed: new Set(),      // practice-mode reveals
+    revealed: new Set(),      // practice mode: solutions shown
+    hinted: new Set(),        // practice mode: key ideas shown
     diff: new Set(),          // Easy / Medium / Hard filter
     topic: "all",
     status: "all",
@@ -300,7 +301,7 @@
 
   const PTABS = [["solution", "Solution"], ["viz", "▶ Visualize"], ["try", "Try it"], ["examples", "Examples"], ["concepts", "Concepts"]];
   function problemDetail(p, opts = {}) {
-    const locked = state.practice && !ui.revealed.has(p.id) && !opts.unlocked;
+    const locked = state.practice && !ui.revealed.has(p.id) && !opts.unlocked, noIdea = locked && !ui.hinted.has(p.id);
     const pats = p.patterns.filter((id) => PAT_BY_ID[id]).map((id) => patChip(PAT_BY_ID[id])).join("");
     const viz = p.vizAll.map((id) => `<a class="rchip viz" href="#visuals/${id}">◐ ${esc(VIZ_BY_ID[id].title)}</a>`).join("");
     const tab = opts.tab || ui.ptab[p.id] || (locked ? "try" : "solution");
@@ -319,7 +320,7 @@
         <button class="btn" data-done="${p.id}">${state.done[p.id] ? "✓ Solved" : "Mark solved"}</button>
       </div>
       <p class="task"><b>Task</b>${md(p.task)}</p>
-      <div class="idea ${locked ? "locked" : ""}"><span class="lbl">Key idea</span><span>${md(p.idea)}</span>${locked ? `<button class="btn small reveal" data-reveal="${p.id}">Show hint</button>` : ""}</div>
+      <div class="idea ${noIdea ? "locked" : ""}"><span class="lbl">Key idea</span><span${noIdea ? ' aria-hidden="true"' : ""}>${md(p.idea)}</span>${noIdea ? `<button class="btn small reveal" data-hint="${p.id}">Show hint</button>` : ""}</div>
       <div class="ptabs" role="tablist" aria-label="${esc(p.title)}">${tabs}</div>
       <div class="ptab-body" role="tabpanel" id="panel-${p.id}" aria-labelledby="tab-${p.id}-${tab}">${body}</div>
       ${pats || viz ? `<div class="related">Related: ${pats}${viz}</div>` : ""}
@@ -556,7 +557,7 @@
   }
   $("#timer-pause").addEventListener("click", () => {
     if (timer.running) { timer.remaining = Math.round((timer.end - Date.now()) / 1000); timer.running = false; $("#timer-pause").textContent = "Resume"; }
-    else { timer.end = Date.now() + timer.remaining * 1000; timer.running = true; $("#timer-pause").textContent = "Pause"; }
+    else { timer.end = Date.now() + timer.remaining * 1000; timer.running = true; $("#timer-pause").textContent = "Pause"; clearInterval(timer.iv); timer.iv = setInterval(tick, 1000); }
     tick();
   });
   $("#timer-reset").addEventListener("click", () => startTimer(timer.label, timer.mins));
@@ -567,7 +568,7 @@
      ======================================================================= */
   const showRow = (id) => { if (!$("#view-roadmap").hidden) { if (matches(BY_ID[id])) rerenderProblem(id); else renderProblemLists(); } if (!$("#view-review").hidden) renderReview(); };
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-coach],[data-done],[data-star],[data-toggle],[data-f],[data-cb],[data-copy],[data-reveal],[data-timer],[data-ptab],[data-weekdone],[data-revpick],[data-revstart],[data-revclear],#collapse-all,#clear-filters,#rv-next,#rv-hint,#rv-sol,#rv-again");
+    const t = e.target.closest("[data-coach],[data-done],[data-star],[data-toggle],[data-f],[data-cb],[data-copy],[data-reveal],[data-hint],[data-timer],[data-ptab],[data-weekdone],[data-revpick],[data-revstart],[data-revclear],#collapse-all,#clear-filters,#rv-next,#rv-hint,#rv-sol,#rv-again");
     if (!t) return;
 
     if (t.dataset.ptab) {
@@ -638,6 +639,11 @@
       else { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand("copy") ? done() : toast("Copy failed"); s.removeAllRanges(); }
       return;
     }
+    if (t.dataset.hint) {                       // only the key idea; the open tab stays as it is
+      e.stopPropagation(); ui.hinted.add(t.dataset.hint);
+      const box = t.closest(".idea"); box.classList.remove("locked"); $("[aria-hidden]", box).removeAttribute("aria-hidden"); t.remove();
+      return;
+    }
     if (t.dataset.reveal) {
       e.stopPropagation();
       ui.revealed.add(t.dataset.reveal); if (!ui.ptab[t.dataset.reveal]) ui.ptab[t.dataset.reveal] = "solution"; rerenderProblem(t.dataset.reveal);
@@ -655,7 +661,7 @@
   document.addEventListener("change", (e) => {
     if (e.target.id === "topic") { ui.topic = e.target.value; renderProblemLists(); }
     if (e.target.id === "practice-toggle") {
-      state.practice = e.target.checked; save(); ui.revealed.clear(); renderProblemLists();
+      state.practice = e.target.checked; save(); ui.revealed.clear(); ui.hinted.clear(); renderProblemLists();
       toast(state.practice ? "Practice mode on: solutions hidden" : "Practice mode off");
     }
     if (e.target.id === "pool") { ui.reviewPool = e.target.value; pickRandom(); renderReview(); }

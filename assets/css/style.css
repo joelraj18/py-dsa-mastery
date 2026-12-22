@@ -577,12 +577,14 @@ body.coach-open .timer { right: 458px; }
 @media (max-width: 720px) {
   .topbar { position: static; }       /* too tall to keep pinned on a phone */
   .topbar-inner { gap: 8px; padding: 8px 12px; }
-  .topbar-right { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px; }
+  .topbar-right { display: contents; }   /* logo, progress and buttons share one row */
   .search-wrap { order: 9; flex: 1 1 100%; }
   .search-wrap input { width: 100%; }
   .progress-pill { margin-left: auto; }
   .progress-bar { width: 50px; }
-  .tabs { width: 100%; display: flex; }
+  .tabs { width: 100%; display: flex; order: 8; }
+  .week-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+  .week-nav a { padding-left: 4px; padding-right: 4px; font-size: 13px; }
   .tabs a { flex: 1 1 auto; padding: 6px 4px; font-size: 13px; text-align: center; white-space: nowrap; }
   .tabs .tl { display: none; }
   .tabs .ts { display: inline; }
