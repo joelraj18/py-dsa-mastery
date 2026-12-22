@@ -238,7 +238,7 @@ class Solution:
         nums1.sort()            #: Sort the whole list in place.
 ''', ["nums1", "nums2"], note="Two lines, but it ignores that both lists are already sorted.")
 
-p(643, "Maximum Average Subarray I", "maximum-average-subarray-i", "E", "findMaxAverage(nums:int[], k:int)->float", cmp="float",
+p(643, "Maximum Average Subarray I", "maximum-average-subarray-i", "E", "findMaxAverage(nums:int[], k:int)->float", cmp="float", topic="Sliding window",
   tags="array, sliding window", pats="fixed-window",
   task="Find the subarray of length exactly `k` with the highest average, and return that average.",
   idea="The length is fixed, so the highest average is the highest sum. Slide a window of `k` numbers: add the one that enters, subtract the one that leaves.",
@@ -273,7 +273,7 @@ class Solution:
         return best / k                                     #: Divide by {k}.
 ''', ["nums", "prefix ptr=i"])
 
-p(3, "Longest Substring Without Repeating Characters", "longest-substring-without-repeating-characters", "M", "lengthOfLongestSubstring(s:str)->int",
+p(3, "Longest Substring Without Repeating Characters", "longest-substring-without-repeating-characters", "M", "lengthOfLongestSubstring(s:str)->int", topic="Sliding window",
   tags="string, sliding window, hash map", pats="grow-shrink",
   task="Return the length of the longest substring of `s` in which no character appears twice.",
   idea="Keep a window with no repeats. When the new character is already inside it, jump the left edge to just after its previous position. Then the window is clean again.",
@@ -312,7 +312,7 @@ class Solution:
         return best                                 #: The answer is {best}.
 ''', ["s ptr=l,r win=l:r+1", "window"], note="The standard grow-and-shrink shape. Learn this one: it adapts to most window problems.")
 
-p(424, "Longest Repeating Character Replacement", "longest-repeating-character-replacement", "M", "characterReplacement(s:str, k:int)->int",
+p(424, "Longest Repeating Character Replacement", "longest-repeating-character-replacement", "M", "characterReplacement(s:str, k:int)->int", topic="Sliding window",
   tags="string, sliding window, counting", pats="grow-shrink count-map",
   task="You may change at most `k` letters of `s` to any other letter. Return the length of the longest substring you can make of one repeated letter.",
   idea="A window works if everything except its most common letter can be changed: `window length - highest count <= k`. Grow the window; when that breaks, shrink it.",
@@ -354,7 +354,7 @@ class Solution:
         return best                                 #: The answer is {best}.
 ''', ["s ptr=l,r win=l:r+1"], note="Easier to prove correct: for each target letter it's a plain \"at most k others\" window.")
 
-p(209, "Minimum Size Subarray Sum", "minimum-size-subarray-sum", "M", "minSubArrayLen(target:int, nums:int[])->int",
+p(209, "Minimum Size Subarray Sum", "minimum-size-subarray-sum", "M", "minSubArrayLen(target:int, nums:int[])->int", topic="Sliding window",
   tags="array, sliding window, prefix sum", pats="shrink-min",
   task="All numbers are positive. Return the length of the **shortest** subarray whose sum is at least `target`, or 0 if there is none.",
   idea="Grow the window until the sum is big enough. Then shrink it from the left for as long as it still is, noting the length each time.",
