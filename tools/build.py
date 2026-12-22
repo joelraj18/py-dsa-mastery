@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Checks everything in content/ and writes the data files the site loads.
+
+    python3 tools/build.py            # check + write all
+    python3 tools/build.py lc1 lc15   # only these problems (still writes data.js)
+    python3 tools/build.py --check    # check only, write nothing
+
+For every solution it runs LeetCode's examples (against LeetCode's answers), the
+edge cases and a few hundred random inputs (all solutions must agree), and
+records the step-through traces. Any disagreement stops the build.
+"""
+import ast
+import importlib
+import json
+import pathlib
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(ROOT / "assets/py"), str(ROOT / "tools"), str(ROOT / "content")]
+import dsl          # noqa: E402
+import harness as H  # noqa: E402
+
+MAX_STEPS = 330
+RANDOM_RUNS = 300
+problems_with = []
+
+
+def fail(prob, msg):
+    problems_with.append(prob["id"])
+    print(f"  ✗ {prob['id']} {prob['title']}: {msg}")
+
+
+def run(code, prob, args):
+    r = H.run_one(code, prob["sig"], args, None, prob["cmp"])
+    if "err" in r:
+        raise RuntimeError(f"{r['err']['type']}: {r['err']['msg']} (line {r['err']['line']})")
+    return r["out"]
+
+
+def check(prob):
+    """Run every solution on every kind of input."""
+    sig = H.parse_sig(prob["sig"])
+    n_args = len(sig["params"])
+    for s in prob["sols"]:
+        s["clean"], s["notes"] = H.split_notes(s["code"])
+        ast.parse(s["clean"])
+    codes = [(s["label"], s["clean"]) for s in prob["sols"]]
+    if prob["brute"]:
+        codes.append(("double-check", H.split_notes(prob["brute"])[0]))
+    if len(codes) < 2:
+        fail(prob, "needs a second solution (or brute=…) to cross-check")
+    for e in prob["ex"]:
+        if len(e.args) != n_args:
+            fail(prob, f"example {e.args} has {len(e.args)} arguments, expected {n_args}")
+            continue
+        for label, code in codes:
+            out = run(code, prob, e.args)
+            if not H.same(out, e.out, prob["cmp"], e.args):
+                fail(prob, f"[{label}] {e.args} gave {out}, LeetCode says {e.out}")
+    prob["edges"] = []
+    for label, args in prob["edge"].items():
+        args = list(args)
+        if len(args) != n_args:
+            fail(prob, f"edge {label!r} has {len(args)} arguments, expected {n_args}")
+            continue
+        want = run(codes[0][1], prob, args)
+        for l2, code in codes[1:]:
+            out = run(code, prob, args)
+            if not H.same(out, want, prob["cmp"], args):
+                fail(prob, f"edge {label!r}: [{codes[0][0]}] {want} but [{l2}] {out}")
+        prob["edges"].append({"label": label, "args": args, "out": want})
+    for seed in range(RANDOM_RUNS):
+        args = H.generate(prob["gen"], seed)
+        if args is None:
+            continue
+        want = run(codes[0][1], prob, args)
+        for l2, code in codes[1:]:
+            out = run(code, prob, args)
+            if not H.same(out, want, prob["cmp"], args):
+                fail(prob, f"random input {args}: [{codes[0][0]}] {want} but [{l2}] {out}")
+                return
+    if prob["big"]:
+        args = H.generate(prob["big"], 0)
+        t = time.perf_counter()
+        run(codes[0][1], prob, args)
+        ms = (time.perf_counter() - t) * 1000
+        if ms > 1500:
+            fail(prob, f"the reference solution needs {ms:.0f} ms on the big input")
+        prob["bigms"] = round(ms)
+
+
+def traces(prob):
+    shows = [{"label": k, "args": list(v)} for k, v in prob["show"].items()] if prob["show"] else \
+        [{"label": f"Example {i + 1}", "args": e.args} for i, e in enumerate(prob["ex"][:2])]
+    out = []
+    for s in prob["sols"]:
+        row = []
+        for sh in shows:
+            tr = H.trace_run(s["clean"], prob["sig"], sh["args"], s["notes"], s["view"], 2000, strict=True)
+            if len(tr["steps"]) > MAX_STEPS:
+                fail(prob, f"[{s['label']}] {sh['label']}: {len(tr['steps'])} steps, use a smaller show= input")
+            want = run(s["clean"], prob, sh["args"])
+            if json.dumps(tr.get("out")) != json.dumps(want):
+                fail(prob, f"[{s['label']}] traced answer {tr.get('out')} differs from {want}")
+            for v in tr["view"]:
+                nm = v.get("var")
+                if nm and not any(nm in st.get("v", {}) for st in tr["steps"]):
+                    fail(prob, f"[{s['label']}] view {nm!r}: no such variable")
+            tr.pop("args", None)
+            row.append(tr)
+        out.append(row)
+    for sh, tr in zip(shows, out[0]):
+        sh["out"] = tr["out"]
+    return shows, out
+
+
+NODE_HELP = {
+    "list": "# class ListNode:\n#     def __init__(self, val=0, next=None):\n#         self.val = val\n#         self.next = next\n",
+    "tree": "# class TreeNode:\n#     def __init__(self, val=0, left=None, right=None):\n#         self.val = val\n#         self.left = left\n#         self.right = right\n",
+    "graph": "# class Node:\n#     def __init__(self, val=0, neighbors=None):\n#         self.val = val\n#         self.neighbors = neighbors if neighbors is not None else []\n",
+}
+
+
+def starter(prob):
+    """LeetCode's empty template, taken from the first solution's def lines."""
+    code = prob["sols"][0]["clean"]
+    sig = H.parse_sig(prob["sig"])
+    lines, tree = code.split("\n"), ast.parse(code)
+    cls = next(c for c in tree.body if isinstance(c, ast.ClassDef))
+    out = [NODE_HELP[k] for k in NODE_HELP if any(k == t or (k == "list" and t == "list[]") for _, t in sig["params"])]
+    out.append(f"class {cls.name}:\n")
+    defs = [f for f in cls.body if isinstance(f, ast.FunctionDef) and (sig["design"] or f.name == sig["fn"])]
+    for f in defs:
+        if sig["design"] and f.name.startswith("_") and f.name != "__init__":
+            continue
+        head = "\n".join(lines[f.lineno - 1: f.body[0].lineno - 1]).rstrip()
+        while head.rstrip().splitlines()[-1].strip().startswith("#"):
+            head = "\n".join(head.splitlines()[:-1])
+        out.append(head + "\n        \n")
+    return "\n".join(x.rstrip("\n") + ("\n" if x.startswith("#") else "") for x in out).replace(":\n\n    def", ":\n    def") + "\n"
+
+
+def js(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+
+
+def main():
+    argv = sys.argv[1:]
+    only = {a for a in argv if not a.startswith("-")}
+    check_only = "--check" in argv
+    for f in sorted((ROOT / "content").glob("week*.py")):
+        importlib.import_module(f.stem)
+    t0, count, steps, size = time.time(), 0, 0, 0
+    (ROOT / "assets/data").mkdir(exist_ok=True)
+    for prob in dsl.PROBLEMS:
+        if only and prob["id"] not in only:
+            for s in prob["sols"]:
+                s["clean"], s["notes"] = H.split_notes(s["code"])
+            continue
+        try:
+            check(prob)
+            shows, trs = traces(prob)
+        except Exception as e:
+            fail(prob, f"{type(e).__name__}: {e}")
+            continue
+        count += 1
+        n = sum(len(t["steps"]) for row in trs for t in row)
+        steps += n
+        data = {"ex": [{"args": e.args, "out": e.out, "why": e.why} for e in prob["ex"]], "edge": prob["edges"],
+                "gen": prob["gen"], "big": prob["big"], "shows": shows, "traces": trs}
+        text = f'(window.PYDSA_DATA=window.PYDSA_DATA||{{}})["{prob["id"]}"]={js(data)};\n'
+        size += len(text)
+        if not check_only:
+            (ROOT / "assets/data" / f"{prob['id']}.js").write_text(text)
+        if only:
+            print(f"  ✓ {prob['id']} {prob['title']}: {len(prob['sols'])} solutions, steps {[len(t['steps']) for row in trs for t in row]}, big {prob.get('bigms', '-')} ms, {len(text) // 1024} KB")
+    weeks = []
+    for w in dsl.WEEKS:
+        ps = []
+        for q in w["problems"]:
+            if q.get("revision"):
+                ps.append({k: q[k] for k in ("id", "title", "diff", "task", "revision")})
+                continue
+            sig = H.parse_sig(q["sig"])
+            ps.append({"id": q["id"], "num": q["num"], "title": q["title"], "slug": q["slug"], "diff": q["diff"], "topic": q["topic"], "tags": q["tags"],
+                       "patterns": q["patterns"], **({"viz": q["viz"]} if q["viz"] else {}), "task": q["task"], "idea": q["idea"], "plan": q["plan"], "traps": q["traps"],
+                       "sig": q["sig"], "params": [a for a, _ in sig["params"]], "cmp": q["cmp"], **({"note": q["note"]} if q["note"] else {}),
+                       "starter": starter(q),
+                       "sols": [{"label": s["label"], "time": s["time"], "space": s["space"], "code": s["clean"], **({"view": s["view"]} if s["view"] else {}), **({"note": s["note"]} if s["note"] else {})} for s in q["sols"]],
+                       "ask": q["ask"], "follow": q["follow"]})
+        weeks.append({"n": w["n"], "title": w["title"], "goal": w["goal"], "topic": w["topic"], "problems": ps})
+    if not check_only and not problems_with:
+        body = ",\n".join('{"n":%d,"title":%s,"goal":%s,"topic":%s,"problems":[\n%s\n]}' % (w["n"], js(w["title"]), js(w["goal"]), js(w["topic"]), ",\n".join(js(q) for q in w["problems"])) for w in weeks)
+        (ROOT / "assets/js/data.js").write_text("/* Generated by tools/build.py from content/week*.py. Edit those files, not this one. */\nwindow.WEEKS=[\n" + body + "\n];\n")
+    total = sum(len(w["problems"]) for w in weeks)
+    print(f"{count} problems checked, {total} in the roadmap, {steps} trace steps, {size // 1024} KB of traces, {time.time() - t0:.1f}s")
+    if problems_with:
+        print(f"{len(set(problems_with))} problem(s) with errors: {' '.join(sorted(set(problems_with)))}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
