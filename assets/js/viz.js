@@ -870,8 +870,9 @@
       });
       if (was) flip(pic, was, Math.min(420, 420 / speed));
       let end = "";
+      const say = (x) => esc(cut(o.show ? o.show(x) : J(x).replace(/,/g, ", ").replace(/null/g, "None").replace(/true/g, "True").replace(/false/g, "False"), 160));
       if (i === n - 1) end = tr.error ? "" : tr.truncated ? ` <span class="dv-res">Stopped after ${tr.truncated} steps. Try a smaller input to see the end.</span>`
-        : tr.out !== undefined ? ` <span class="dv-res ${o.want === undefined ? "" : o.good === false ? "bad" : "ok"}">Answer: <b>${esc(cut(o.show ? o.show(tr.out) : J(tr.out).replace(/,/g, ", ").replace(/null/g, "None").replace(/true/g, "True").replace(/false/g, "False"), 160))}</b>${o.want !== undefined ? (o.good === false ? " ✗" : " ✓") : ""}</span>` : "";
+        : tr.out !== undefined ? ` <span class="dv-res ${o.want === undefined ? "" : o.good === false ? "bad" : "ok"}">Answer: <b>${say(tr.out)}</b>${o.want !== undefined ? (o.good === false ? " ✗" : " ✓") : ""}</span>${o.want !== undefined && o.good === false ? ` <span class="dv-res">Expected: <b>${say(o.want)}</b></span>` : ""}` : "";
       note.innerHTML = `${st.c === undefined ? "" : `<span class="dv-tf ${st.c ? "t" : "f"}">${st.c ? "yes" : "no"}</span>`}${md(st.n || "")}${end}`;
       note.classList.toggle("err", st.k === "e");
       el.querySelector(".lab-step").textContent = `Step ${i + 1} of ${n}`;

@@ -390,7 +390,7 @@
         runCheck(p, code, (t) => { const b = spinText(); if (b) b.textContent = t.stage === "tests" ? `Testing: ${t.label}…` : t.stage === "random" ? `Random inputs: ${t.done}/${t.of}…` : `Large input (${t.size})…`; }).then((r) => {
           last = r; out.innerHTML = verdictHTML(p, r);
           if (r.load) ed.mark(r.load.line); else if (r.fail && r.fail.err) ed.mark(r.fail.err.line);
-          if (r.ok && (r.speed === "fine" || r.speed === "deep" || !r.big)) { store.set("pydsa.ok." + p.id, code); if (o.onSolved) o.onSolved(code); }
+          if (r.ok && (r.speed === "fine" || r.speed === "deep" || !r.big)) { if (o.onSolved) o.onSolved(code); }
           if (o.onCheck) o.onCheck(r, code);
         }, fail);
       }
