@@ -256,6 +256,30 @@ def same(mine, want, how="eq", args=None):
             mine[0] != mine[1] and nums[mine[0]] + nums[mine[1]] == target
     if how == "pal":        # any longest palindrome
         return isinstance(mine, str) and len(mine) == len(want) and mine in args[0] and mine == mine[::-1]
+    if how == "kclose":     # k of the points, with the k smallest distances (ties: any)
+        pts, k = args
+        far = lambda ps: sorted(x * x + y * y for x, y in ps)  # noqa: E731
+        left = collections.Counter(map(_key, pts))
+        try:
+            return len(mine) == k and not collections.Counter(map(_key, mine)) - left and far(mine) == far(want)
+        except (TypeError, ValueError):
+            return False
+    if how == "bst+":       # any valid search tree with the old values and the new one
+        old, val = args
+        try:
+            walk, stack, node = [], [], build_tree(mine)
+            while node or stack:
+                while node:
+                    stack.append(node)
+                    node = node.left
+                node = stack.pop()
+                walk.append(node.val)
+                node = node.right
+        except (TypeError, AttributeError):
+            return False
+        return walk == sorted([v for v in old if v is not None] + [val])
+    if how == "ops":        # design problems: methods that return nothing aren't compared
+        return isinstance(mine, list) and len(mine) == len(want) and all(w is None or same(m, w) for m, w in zip(mine, want))
     if how == "window":     # any shortest window that covers t
         s, t = args
         if not want:
@@ -275,7 +299,7 @@ def same(mine, want, how="eq", args=None):
 
 
 HOW_TEXT = {
-    "pair": "either order", "set": "any order", "groups": "any order", "pal": "any one of the longest", "window": "any one of the shortest", "topo": "any valid order", "float": "within 0.00001",
+    "pair": "either order", "set": "any order", "groups": "any order", "pal": "any one of the longest", "window": "any one of the shortest", "bst+": "any valid search tree", "kclose": "any order", "topo": "any valid order", "float": "within 0.00001",
 }
 
 
@@ -398,6 +422,11 @@ def short(v, limit=64):
     """A compact, readable value for a sentence."""
     s = _short(v)
     return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
+def nth(n):
+    """1st, 2nd, 3rd, 4th…"""
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
 def tag(v, limit=18):
@@ -721,7 +750,7 @@ def analyse(code):
 #   "nums bars ptr=l,r win=l:r+1"   "seen"   "calls {n}"   "?area=(r-l)*h"
 # ---------------------------------------------------------------------------
 FLAGS = {"bars", "cells", "stack", "queue", "heap", "grid", "dp", "lines", "bits", "graph", "tree", "list", "map", "set", "text", "sieve", "hide", "dir", "table", "row", "words", "wrap"}
-DYNAMIC = {"win", "done", "level", "hot", "cur", "ptr", "path", "mark"}
+DYNAMIC = {"win", "done", "level", "hot", "cur", "ptr", "path", "mark", "to"}
 
 
 def parse_view(items):
@@ -739,13 +768,15 @@ def parse_view(items):
             continue
         words = raw.split()
         item = {"var": words[0]}
+        if raw.startswith("@"):         # "@speeds from=1 to=max(piles) win=lo:hi+1": a row of numbers that isn't a variable
+            item = {"range": words[0][1:].replace("_", " ")}
         for w in words[1:]:
             key, eq, val = w.partition("=")
             if not eq:
                 if key not in FLAGS:
                     raise ValueError(f"unknown view flag {key!r} in {raw!r}")
                 item["as" if key not in ("hide", "dir", "wrap") else key] = key if key not in ("hide", "dir", "wrap") else True
-            elif key in DYNAMIC:
+            elif key in DYNAMIC or (key == "from" and "range" in item):
                 if key == "ptr" and re.fullmatch(r"[\w,.]*", val):
                     item["ptr"] = [v for v in val.split(",") if v]
                 else:
@@ -794,7 +825,7 @@ class StopTrace(BaseException):
 
 def fill(template, env, glob):
     """'We need {need}.' -> 'We need 7.'  {=expr} inserts text without quotes."""
-    out, i = [], 0
+    out, i, both = [], 0, None
     while i < len(template):
         c = template[i]
         if c != "{":
@@ -807,7 +838,8 @@ def fill(template, env, glob):
             j += 1
         expr = template[i + 1: j - 1]
         raw = expr.startswith("=")
-        v = eval(expr[1:] if raw else expr, glob, env)
+        both = both or {**glob, **env}      # one scope, so "… for p in piles" can see the variables too
+        v = eval(expr[1:] if raw else expr, both)
         out.append(str(v) if raw else short(v))
         i = j
     return "".join(out)
@@ -896,12 +928,12 @@ class Tracer:
         for k, v in vals.items():
             now[k] = self.enc.enc(v, todo)
         if self.dyn:
-            env = dict(frame.f_locals)
+            env = {**frame.f_globals, **frame.f_locals}
             for key, codes in self.dyn:
                 now[key] = None
                 for code in codes:
                     try:
-                        now[key] = self.enc.enc(eval(code, frame.f_globals, env), todo)
+                        now[key] = self.enc.enc(eval(code, env), todo)
                         break
                     except Exception:
                         continue
@@ -1113,9 +1145,10 @@ class Tracer:
             return None
         env = dict(frame.f_locals)
         env["ret"] = ret
-        env["fmt"] = short
+        env["fmt"], env["nth"] = short, nth
         try:
-            return fill(text, env, frame.f_globals)
+            out = fill(text, env, frame.f_globals)
+            return "N" + out[1:] if text[0] == "{" and out.startswith("node ") else out
         except Exception as e:
             if self.strict:
                 raise RuntimeError(f"line {line}: note {text!r}: {type(e).__name__}: {e}") from e
@@ -1206,10 +1239,13 @@ class Tracer:
             label = " ".join(bits)
         else:
             names, seen = [], set()
+            moving = {n.id for s in info.node.body for n in ast.walk(s) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
             for n in ast.walk(info.node.test):
                 if isinstance(n, ast.Name) and n.id not in seen and n.id in env:
                     v = env[n.id]
                     seen.add(n.id)
+                    if n.id not in moving:
+                        continue
                     if isinstance(v, int) and not isinstance(v, bool):
                         names.append(f"{n.id}={v}")
                     elif hasattr(v, "val"):
@@ -1241,7 +1277,7 @@ class Tracer:
         marks = [[a, t] for a, t, _ in self.marks]
         if marks and marks[0][0] > 0:
             marks.insert(0, [0, "start"])
-        if len(marks) < 3 and not sig["design"]:
+        if not sig["design"] and (len(marks) < 3 or any(it.get("calls") for it in self.view)):
             marks = self.call_marks() or marks
         calls = self.calls if len(self.calls) > 1 and not sig["design"] else []
         res = {"steps": self.steps, "marks": marks, "calls": calls, "view": self.view,
@@ -1259,13 +1295,16 @@ class Tracer:
         n = len(self.calls)
         if n < 3:
             return None
-        rows = self.calls if n <= 40 else [c for c in self.calls if c[0] <= 0]
+        rows = self.calls if n <= 8 else [c for c in self.calls if not c[2].startswith("None")]     # calls on empty places are noise
+        if len(rows) > 40:
+            rows = [c for c in rows if c[0] <= 0]
         return [[c[3], f"{c[1]}({c[2]})" if len(c[2]) <= 16 else f"{c[1]}(…)"] for c in rows]
 
 
 def trace_run(code, sig, args, notes=None, view=None, max_steps=600, strict=False):
     """Run one input under the tracer. Returns everything the player needs."""
     sig = parse_sig(sig) if isinstance(sig, str) else sig
+    random.seed(4)              # the same "random" pivots every time
     ns = load(code)
     tr = Tracer(code, notes, view, max_steps, strict)
     out = None
@@ -1383,6 +1422,19 @@ class Gen:
                 node = nxt
         return read_tree(root)
 
+    def full_bst(self, levels):
+        """A perfectly balanced search tree with the values 1 to 2**levels - 1."""
+        out, parts = [], [(1, 2 ** levels - 1)]
+        while parts:
+            below = []
+            for a, b in parts:
+                m = (a + b) // 2
+                out.append(m)
+                if a < b:
+                    below += [(a, m - 1), (m + 1, b)]
+            parts = below
+        return out
+
     def choice(self, xs):
         return self.r.choice(list(xs))
 
@@ -1396,6 +1448,51 @@ class Gen:
         xs = sorted(self.uniq(a, b, lo, hi))
         k = self.r.randrange(len(xs)) if xs else 0
         return xs[k:] + xs[:k]
+
+    def ops(self, cls, add, need, free=(), n=14, lo=-9, hi=9):
+        """Calls for a stack or queue class that never pop from an empty one."""
+        names, args, size = [cls], [[]], 0
+        for _ in range(self.r.randint(3, n)):
+            name = self.r.choice([add, add] + list(free) + (list(need) if size else []))
+            names.append(name)
+            args.append([self.r.randint(lo, hi)] if name == add else [])
+            size += 1 if name == add else -1 if name == "pop" else 0
+        return [names, args]
+
+    def rpn(self, a, b):
+        """A valid expression in reverse Polish notation with a..b numbers."""
+        left, toks, vals = self.r.randint(a, b), [], []
+        while left or len(vals) > 1:
+            if left and (len(vals) < 2 or self.r.random() < .5):
+                vals.append(self.r.randint(-9, 9))
+                toks.append(str(vals[-1]))
+                left -= 1
+            else:
+                y, x = vals.pop(), vals.pop()
+                op = self.r.choice("+-*/" if y else "+-*")
+                toks.append(op)
+                vals.append(int(x / y) if op == "/" else {"+": x + y, "-": x - y, "*": x * y}[op])
+        return toks
+
+    def adj(self, a, b):
+        """A connected, undirected graph as neighbour lists. Nodes count from 1."""
+        n = self.r.randint(a, b)
+        near = [set() for _ in range(n)]
+        pairs = [(i, self.r.randrange(i)) for i in range(1, n)] + [(self.r.randrange(n), self.r.randrange(n)) for _ in range(n // 2)]
+        for i, j in pairs:
+            if i != j:
+                near[i].add(j + 1)
+                near[j].add(i + 1)
+        return [sorted(s) for s in near]
+
+    def linked(self, n, p):
+        """A symmetric 0/1 matrix with ones on the diagonal: who is connected to whom."""
+        m = [[int(i == j) for j in range(n)] for i in range(n)]
+        for i in range(n):
+            for j in range(i):
+                if self.r.random() < p:
+                    m[i][j] = m[j][i] = 1
+        return m
 
     def edges(self, n, p, acyclic=False):
         """Directed edges [a, b] between 0..n-1 (b must come before a when acyclic)."""

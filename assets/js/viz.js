@@ -180,6 +180,7 @@
       if (it.only) { only = true; return; }
       if (it.calls) { out.push({ kind: "calls", it, k }); return; }
       if (it.calc) { out.push({ kind: "calc", name: it.calc, it, k }); return; }
+      if (it.range) { out.push({ kind: "range", name: it.range, it, k }); return; }
       if (info[it.var]) push(it.var, it, k);
     });
     const rank = { arr: 0, grid: 0, llist: 0, tree: 0, gnodes: 0, map: 1, set: 1, stack: 1, queue: 1, heap: 1 };
@@ -273,6 +274,18 @@
     return g;
   }
 
+  // a row of possible answers (binary search on the answer)
+  function drawRange(C, e) {
+    const { S, tr } = C, { it, name } = e, k = "#" + e.k + ".";
+    const a = get(S, k + "from"), b = get(S, k + "to");
+    if (!isNum(a) || !isNum(b) || b < a) return "";
+    const pts = {}; pointers(tr, S, it, "").forEach(([p, i]) => (pts[i] = pts[i] || []).push(p));
+    const w = get(S, k + "win"), inn = (i) => Array.isArray(w) && i >= w[0] && i < w[1];
+    const list = []; for (let i = a; i <= Math.min(b, a + 59); i++) list.push(i);
+    const cols = list.map((i) => `<div class="dv-col ${inn(i) ? "in" : ""} ${inn(i) && !inn(i - 1) ? "in0" : ""} ${inn(i) && !inn(i + 1) ? "in1" : ""}"><span class="dv-c ${pts[i] ? "at" : ""} ${Array.isArray(w) && !inn(i) ? "nul" : ""}">${i}</span><span class="dv-ps">${(pts[i] || []).map((p) => `<span class="dv-p" data-k="r:${esc(p)}">${esc(p)}</span>`).join("")}</span></div>`);
+    return card(esc(name), `<div class="dv-arr">${cols.join("")}</div>`, { s: name, cls: list.length > 26 ? "wrap" : "" });
+  }
+
   function drawSieve(C, e) {
     const { S, P } = C, v = get(S, e.name);
     if (!Array.isArray(v)) return "";
@@ -280,7 +293,7 @@
     const pts = {}; pointers(C.tr, S, e.it, e.name).forEach(([p, i]) => (pts[i] = pts[i] || []).push(p));
     const rd = touchedSet(C.R[e.name], v.length), wr = touchedSet(C.W[e.name], v.length);
     const cells = v.map((x, i) => `<span class="dv-sv ${x ? "yes" : "no"} ${rd.has(i) ? "rd" : ""} ${wr.has(i) || (Array.isArray(old) && old[i] !== x) ? "wr" : ""}">${i}${pts[i] ? `<em>${esc(pts[i].join(" "))}</em>` : ""}</span>`).join("");
-    return card(cap(e.name, e.it), `<div class="dv-sieve">${cells}</div>`, { s: e.name, sub: "green = still thought prime" });
+    return card(cap(e.name, e.it), `<div class="dv-sieve ${e.it.yes ? "plain" : ""}">${cells}</div>`, { s: e.name, sub: `green = ${esc((e.it.yes || "still thought prime").replace(/_/g, " "))}` });
   }
 
   const PAL = {};
@@ -402,7 +415,7 @@
       replay(tr).forEach((X) => planView(tr).list.filter((x) => x.kind === "lines").forEach((x) => { const w = get(X, x.name); (Array.isArray(w) ? (Array.isArray(w[0]) ? w : [w]) : []).forEach((r) => (items(r) || []).forEach((n) => { if (isNum(n)) { lo = Math.min(lo, n); hi = Math.max(hi, n); } })); }));
       tr._scale = [lo, Math.max(hi, lo + 1)];
     }
-    const [lo, hi] = tr._scale, X = (x) => 4 + 92 * (x - lo) / (hi - lo);
+    const [lo, hi] = tr._scale, X = (x) => 3 + 82 * (x - lo) / (hi - lo);
     const old = P ? get(P, name) : null;
     const pts = {}; pointers(tr, S, it, name).forEach(([p, i]) => (pts[i] = pts[i] || []).push(p));
     const rd = touchedSet(C.R[name], rows.length);
@@ -434,9 +447,9 @@
   /* =====================================================================
      SVG pictures: linked lists, trees, graphs, heaps, recursion trees
      ===================================================================== */
-  const wOf = (s, px = 7.4, pad = 16) => Math.max(30, s.length * px + pad);
+  const wOf = (s, px = 7.4, pad = 16) => Math.max(px < 6.5 ? 20 : 30, s.length * px + pad);
   const svg = (w, h, body, cls = "") => `<svg class="dv-svg ${cls}" viewBox="0 0 ${Math.ceil(w)} ${Math.ceil(h)}" width="${Math.ceil(w)}" height="${Math.ceil(h)}" role="img">${body}</svg>`;
-  const arrowDefs = `<defs><marker id="dvA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" class="ah"/></marker><marker id="dvB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" class="ah new"/></marker></defs>`;
+  const arrowDefs = `<defs><marker id="dvA" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" class="ah"/></marker><marker id="dvB" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" class="ah new"/></marker></defs>`;
 
   function nodeTags(S, names) {       // node id -> variable names pointing at it
     const at = {}, none = [];
@@ -502,7 +515,7 @@
     const ids = Object.keys(L.at).filter((id) => S.heap[id]);
     if (!ids.length) return none.length ? "" : "";
     const reach = new Set();
-    Object.values(S.frames).forEach((fr, k) => { void k; Object.entries(fr).forEach(([n, v]) => { if (n[0] === "#") return; const go = (x) => { let c = isNode(x) ? x.id : null; while (c !== null && c !== undefined && !reach.has(+c)) { reach.add(+c); c = S.heap[c] ? S.heap[c][2] : null; } }; if (isNode(v)) go(v); else (v && typeof v === "object" ? items(v) || [] : []).forEach(go); }); });
+    Object.values(S.frames).forEach((fr, k) => { void k; Object.entries(fr).forEach(([n, v]) => { if (n[0] === "#") return; const go = (x, d) => { if (!isNode(x)) { if (x && typeof x === "object" && d < 3) (items(x) || []).forEach((y) => go(y, d + 1)); return; } let c = x.id; while (c !== null && c !== undefined && !reach.has(+c)) { reach.add(+c); c = S.heap[c] ? S.heap[c][2] : null; } }; go(v, 0); }); });
     const ret = S.s.k === "r" && S.i === replay(tr).length - 1 ? S.s.rv : null;
     const chain = new Set(); { let c = isNode(ret) ? ret.id : null; while (c !== null && c !== undefined && !chain.has(+c)) { chain.add(+c); c = S.heap[c] ? S.heap[c][2] : null; } }
     const newH = S.i > 0 ? S.s.h || {} : {};
@@ -517,7 +530,7 @@
         if (y2 === y && x2 > x && x2 - x < W + G + 1) d = `M${sx} ${sy}L${x2 - 1} ${sy}`;
         else if (y2 === y && x2 < x && x - x2 < W + G + 1) d = `M${sx} ${sy + 6}C${sx} ${y + HH + 16} ${x2 + W / 2} ${y + HH + 16} ${x2 + W / 2 - 4} ${y + HH + 1}`;
         else if (y2 === y) { const k = y + HH + 20; d = `M${sx} ${sy + 6}C${sx} ${k + 4} ${x2 + W / 2} ${k + 4} ${x2 + W / 2 - 4} ${y + HH + 1}`; }
-        else if (y2 > y) d = `M${sx} ${sy}C${sx + 26} ${sy + 20} ${x2 + W / 2} ${y2 - 34} ${x2 + W / 2} ${y2 - 1}`;
+        else if (y2 > y) d = `M${sx} ${sy}C${sx + 26} ${sy + 20} ${x2 + 6} ${y2 - 40} ${x2 + 6} ${y2 - 1}`;
         else d = `M${sx} ${sy}C${sx + 26} ${sy - 20} ${x2 + W / 2} ${y2 + HH + 34} ${x2 + W / 2} ${y2 + HH + 1}`;
         lines += `<path d="${d}" class="ln${fresh}${dim}" marker-end="url(#${fresh ? "dvB" : "dvA"})"/>`;
       }
@@ -613,14 +626,30 @@
       N.forEach((a) => go(a, []));
       if (ok) {
         const cols = {}; N.forEach((a) => (cols[level[J(a)]] = cols[level[J(a)]] || []).push(a));
-        const H = Math.max(...Object.values(cols).map((c) => c.length));
-        Object.entries(cols).forEach(([l, c]) => c.forEach((a, i) => (pos[J(a)] = [34 + l * 96, 34 + (i + (H - c.length) / 2) * 62 + (l % 2 ? 6 : 0)])));
-        return (tr[key] = { N, pos, w: 68 + (Object.keys(cols).length - 1) * 96, h: 68 + (H - 1) * 62 + 14 });
+        const H = Math.max(...Object.values(cols).map((c) => c.length)), gap = e.it.badge ? 86 : 62;
+        Object.entries(cols).forEach(([l, c]) => c.forEach((a, i) => (pos[J(a)] = [34 + l * 96, 34 + (i + (H - c.length) / 2) * gap + (l % 2 ? 6 : 0)])));
+        const bend = bends(best.E, N, pos), up = Object.keys(bend).length ? 30 : 0;
+        if (up) Object.values(pos).forEach((q) => { q[1] += up; });
+        return (tr[key] = { N, pos, off: {}, bend, w: 68 + (Object.keys(cols).length - 1) * 96, h: 68 + (H - 1) * gap + 14 + (e.it.badge ? 10 : 0) + up });
       }
     }
-    const R = Math.max(54, N.length * 15), c = R + 34;
-    N.forEach((a, i) => { const t = -Math.PI / 2 + 2 * Math.PI * i / N.length; pos[J(a)] = [c + R * Math.cos(t) * 1.25 + R * 0.25, c + R * Math.sin(t)]; });
-    return (tr[key] = { N, pos, w: 2 * c + R * 0.5, h: 2 * c });
+    const R = Math.max(54, N.length * 15), c = R + 34, off = {}, bx = e.it.badge ? 14 : 0;
+    N.forEach((a, i) => {
+      const t = -Math.PI / 2 + 2 * Math.PI * i / N.length, x = Math.cos(t), y = Math.sin(t);
+      pos[J(a)] = [c + R * x * 1.25 + R * 0.25 + bx, c + R * y];
+      off[J(a)] = y < -0.8 ? [28, -6] : [Math.abs(x) < 0.3 ? 0 : 30 * Math.sign(x), Math.abs(x) < 0.3 ? 26 : 6 * y];
+    });
+    return (tr[key] = { N, pos, off, bend: {}, w: 2 * c + R * 0.5 + 2 * bx, h: 2 * c + (bx ? 6 : 0) });
+  }
+  // which edges would run through a third node?
+  function bends(E, N, pos) {
+    const out = {};
+    E.forEach(([a, b]) => {
+      const p = pos[J(a)], q = pos[J(b)]; if (!p || !q) return;
+      const dx = q[0] - p[0], dy = q[1] - p[1], L2 = dx * dx + dy * dy || 1;
+      if (N.some((c) => { if (J(c) === J(a) || J(c) === J(b)) return false; const o = pos[J(c)], t = ((o[0] - p[0]) * dx + (o[1] - p[1]) * dy) / L2; return t > 0.05 && t < 0.95 && Math.hypot(o[0] - p[0] - t * dx, o[1] - p[1] - t * dy) < 24; })) out[J([a, b])] = 1;
+    });
+    return out;
   }
   function drawGraph(C, e) {
     const { S, P, tr } = C, { it } = e, G = graphSpots(tr, e);
@@ -640,15 +669,21 @@
       const dx = pb[0] - pa[0], dy = pb[1] - pa[1], L = Math.hypot(dx, dy) || 1, r = 18;
       const back = it.dir && E.some((x) => J(x[0]) === J(b) && J(x[1]) === J(a));
       const ox = back ? -dy / L * 7 : 0, oy = back ? dx / L * 7 : 0;
-      const x1 = pa[0] + dx / L * r + ox, y1 = pa[1] + dy / L * r + oy, x2 = pb[0] - dx / L * r + ox, y2 = pb[1] - dy / L * r + oy;
       const fresh = !was.has(J(w === undefined ? [a, b] : [a, b, w]));
+      if (G.bend[J([a, b])]) {
+        const mx = (pa[0] + pb[0]) / 2, my = Math.min(pa[1], pb[1]) - 62, u = Math.hypot(mx - pa[0], my - pa[1]), z = Math.hypot(mx - pb[0], my - pb[1]);
+        lines += `<path d="M${pa[0] + (mx - pa[0]) / u * r} ${pa[1] + (my - pa[1]) / u * r}Q${mx} ${my} ${pb[0] + (mx - pb[0]) / z * r} ${pb[1] + (my - pb[1]) / z * r}" class="ln${fresh ? " new" : ""}${cur.has(J(a)) ? " on" : ""}" ${it.dir ? `marker-end="url(#${fresh ? "dvB" : "dvA"})"` : ""}/>`;
+        if (w !== undefined) lines += `<text class="ew" x="${mx}" y="${(pa[1] + 2 * my + pb[1]) / 4 - 5}">${esc(txt(w))}</text>`;
+        return;
+      }
+      const x1 = pa[0] + dx / L * r + ox, y1 = pa[1] + dy / L * r + oy, x2 = pb[0] - dx / L * r + ox, y2 = pb[1] - dy / L * r + oy;
       lines += `<path d="M${x1} ${y1}L${x2} ${y2}" class="ln${fresh ? " new" : ""}${cur.has(J(a)) ? " on" : ""}" ${it.dir ? `marker-end="url(#${fresh ? "dvB" : "dvA"})"` : ""}/>`;
       if (w !== undefined) lines += `<text class="ew" x="${(x1 + x2) / 2 - dy / L * 10}" y="${(y1 + y2) / 2 + dx / L * 10 + 4}">${esc(txt(w))}</text>`;
     });
     G.N.forEach((a) => {
       const k = J(a), [x, y] = G.pos[k], b = bOf(a);
       const tg = (curs[k] || []).map((n, i) => { const w = wOf(n, 6.6, 10); return `<g transform="translate(${-w / 2},${-34 - 16 * i})"><g class="dv-tagg" data-k="v:${esc(n)}"><rect width="${w}" height="15" rx="4"/><text x="${w / 2}" y="11.5">${esc(n)}</text></g></g>`; }).join("");
-      nodes += `<g transform="translate(${x},${y})"><g class="nd c${cur.has(k) ? " at" : ""}${vis.has(k) ? " seen" : ""}${q.has(k) ? " wait" : ""}" data-k="g:${esc(k)}"><circle r="17"/><text y="4.5">${esc(cellText(a, S.heap, 5))}</text></g>${tg}${b !== null && b !== undefined ? `<g class="bd"><rect x="9" y="9" width="${wOf(txt(b), 6.4, 8)}" height="15" rx="7"/><text x="${9 + wOf(txt(b), 6.4, 8) / 2}" y="20.5">${esc(txt(b))}</text></g>` : ""}</g>`;
+      nodes += `<g transform="translate(${x},${y})"><g class="nd c${cur.has(k) ? " at" : ""}${vis.has(k) ? " seen" : ""}${q.has(k) ? " wait" : ""}" data-k="g:${esc(k)}"><circle r="17"/><text y="4.5">${esc(cellText(a, S.heap, 5))}</text></g>${tg}${b !== null && b !== undefined ? `<g class="bd" transform="translate(${(G.off[k] || [0, 26]).join(",")})"><rect x="${-wOf(txt(b), 6.4, 8) / 2}" y="-8" width="${wOf(txt(b), 6.4, 8)}" height="16" rx="8"/><text y="4">${esc(txt(b))}</text></g>` : ""}</g>`;
     });
     const leg = [it.badge && `badge = ${it.badge}`, it.vis && `filled = in ${it.vis}`, it.q && `dashed = in ${it.q}`].filter(Boolean).join(" · ");
     return card(it.label ? esc(it.label) : "graph", svg(G.w, G.h, arrowDefs + lines + nodes), { s: "graph" + e.name, sub: esc(leg) });
@@ -757,7 +792,7 @@
     return `<div class="dv-frames"><small>call stack</small>${S.stack.length > 6 ? "<span>…</span>" : ""}${list.map((f) => `<span class="${f === S.f ? "on" : ""}">${esc(calls[f][1])}(${esc(calls[f][0] < 0 && calls[f][2].length > 18 ? "…" : cut(calls[f][2], 22))})</span>`).join("<i>›</i>")}</div>`;
   }
 
-  const DRAW = { arr: drawArr, bars: drawArr, cells: drawArr, sieve: drawSieve, grid: drawGrid, dp: drawGrid, map: drawMap, set: drawSet, stack: drawStack, queue: drawQueue, heap: drawHeap, words: drawWords, lines: drawLines, bits: drawBits, llist: drawLists, tree: drawTree, gnodes: drawGNodes, graph: drawGraph, calls: drawCalls, text: () => "" };
+  const DRAW = { arr: drawArr, bars: drawArr, cells: drawArr, range: drawRange, sieve: drawSieve, grid: drawGrid, dp: drawGrid, map: drawMap, set: drawSet, stack: drawStack, queue: drawQueue, heap: drawHeap, words: drawWords, lines: drawLines, bits: drawBits, llist: drawLists, tree: drawTree, gnodes: drawGNodes, graph: drawGraph, calls: drawCalls, text: () => "" };
 
   function draw(tr, i) {
     const SS = replay(tr), S = SS[i], P = i ? SS[i - 1] : null, plan = planView(tr);

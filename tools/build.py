@@ -12,6 +12,8 @@ records the step-through traces. Any disagreement stops the build.
 import ast
 import importlib
 import json
+import multiprocessing
+import os
 import pathlib
 import sys
 import time
@@ -28,8 +30,7 @@ problems_with = []
 
 
 def fail(prob, msg):
-    problems_with.append(prob["id"])
-    print(f"  ✗ {prob['id']} {prob['title']}: {msg}")
+    problems_with.append((prob["id"], msg))
 
 
 def run(code, prob, args):
@@ -44,7 +45,6 @@ def check(prob):
     sig = H.parse_sig(prob["sig"])
     n_args = len(sig["params"])
     for s in prob["sols"]:
-        s["clean"], s["notes"] = H.split_notes(s["code"])
         ast.parse(s["clean"])
     codes = [(s["label"], s["clean"]) for s in prob["sols"]]
     if prob["brute"]:
@@ -146,6 +146,21 @@ def js(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
+def one(i):
+    """Check one problem and record its traces (runs in its own process)."""
+    prob = dsl.PROBLEMS[i]
+    problems_with.clear()
+    try:
+        check(prob)
+        shows, trs = traces(prob)
+    except Exception as e:
+        return i, [m for _, m in problems_with] + [f"{type(e).__name__}: {e}"], [], 0, ""
+    data = {"ex": [{"args": e.args, "out": e.out, "why": e.why} for e in prob["ex"]], "edge": prob["edges"],
+            "gen": prob["gen"], "big": prob["big"], "notes": [s["notes"] for s in prob["sols"]], "shows": shows, "traces": trs}
+    text = f'(window.PYDSA_DATA=window.PYDSA_DATA||{{}})["{prob["id"]}"]={js(data)};\n'
+    return i, [m for _, m in problems_with], [len(t["steps"]) for row in trs for t in row], prob.get("bigms", "-"), text
+
+
 def main():
     argv = sys.argv[1:]
     only = {a for a in argv if not a.startswith("-")}
@@ -155,27 +170,22 @@ def main():
     t0, count, steps, size = time.time(), 0, 0, 0
     (ROOT / "assets/data").mkdir(exist_ok=True)
     for prob in dsl.PROBLEMS:
-        if only and prob["id"] not in only:
-            for s in prob["sols"]:
-                s["clean"], s["notes"] = H.split_notes(s["code"])
-            continue
-        try:
-            check(prob)
-            shows, trs = traces(prob)
-        except Exception as e:
-            fail(prob, f"{type(e).__name__}: {e}")
-            continue
-        count += 1
-        n = sum(len(t["steps"]) for row in trs for t in row)
-        steps += n
-        data = {"ex": [{"args": e.args, "out": e.out, "why": e.why} for e in prob["ex"]], "edge": prob["edges"],
-                "gen": prob["gen"], "big": prob["big"], "shows": shows, "traces": trs}
-        text = f'(window.PYDSA_DATA=window.PYDSA_DATA||{{}})["{prob["id"]}"]={js(data)};\n'
-        size += len(text)
-        if not check_only:
-            (ROOT / "assets/data" / f"{prob['id']}.js").write_text(text)
-        if only:
-            print(f"  ✓ {prob['id']} {prob['title']}: {len(prob['sols'])} solutions, steps {[len(t['steps']) for row in trs for t in row]}, big {prob.get('bigms', '-')} ms, {len(text) // 1024} KB")
+        for s in prob["sols"]:
+            s["clean"], s["notes"] = H.split_notes(s["code"])
+    todo = [i for i, prob in enumerate(dsl.PROBLEMS) if not only or prob["id"] in only]
+    with multiprocessing.get_context("fork").Pool(min(len(todo) or 1, os.cpu_count() or 2)) as pool:
+        for i, bad, n, big, text in pool.imap_unordered(one, todo):
+            prob = dsl.PROBLEMS[i]
+            for msg in bad:
+                fail(prob, msg)
+                print(f"  ✗ {prob['id']} {prob['title']}: {msg}")
+            if bad:
+                continue
+            count, steps, size = count + 1, steps + sum(n), size + len(text)
+            if not check_only:
+                (ROOT / "assets/data" / f"{prob['id']}.js").write_text(text)
+            if only:
+                print(f"  ✓ {prob['id']} {prob['title']}: {len(prob['sols'])} solutions, steps {n}, big {big} ms, {len(text) // 1024} KB")
     weeks = []
     for w in dsl.WEEKS:
         ps = []
@@ -197,7 +207,8 @@ def main():
     total = sum(len(w["problems"]) for w in weeks)
     print(f"{count} problems checked, {total} in the roadmap, {steps} trace steps, {size // 1024} KB of traces, {time.time() - t0:.1f}s")
     if problems_with:
-        print(f"{len(set(problems_with))} problem(s) with errors: {' '.join(sorted(set(problems_with)))}")
+        ids = sorted({i for i, _ in problems_with})
+        print(f"{len(ids)} problem(s) with errors: {' '.join(ids)}")
         sys.exit(1)
 
 

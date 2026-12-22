@@ -777,7 +777,7 @@ input.dv-scrub { width: 100%; margin: 2px 0 6px; display: block; }
 .cl.never { cursor: default; }
 .cl.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-left-color: var(--accent); }
 .cl.wait { background: color-mix(in srgb, var(--star) 13%, transparent); border-left-color: var(--star); }
-.dv-pic { min-width: 0; display: grid; gap: 10px; align-content: start; }
+.dv-pic { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
 .dv-all { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
 .dv { margin: 0; border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px 9px; background: var(--surface); min-width: 0; max-width: 100%; }
 .dv.wide { flex: 1 1 100%; }
@@ -820,11 +820,12 @@ input.dv-scrub { width: 100%; margin: 2px 0 6px; display: block; }
 .dv-bv { font: 650 12px/1.6 var(--mono); }
 
 /* sieve */
-.dv-sieve { display: grid; grid-template-columns: repeat(10, minmax(30px, 40px)); gap: 4px; }
+.dv-sieve { display: grid; grid-template-columns: repeat(10, minmax(28px, 40px)); gap: 4px; padding: 9px 5px 2px 0; }
 .dv-sv { position: relative; height: 32px; display: grid; place-items: center; border-radius: 6px; font: 650 12.5px var(--mono); border: 2px solid transparent; }
 .dv-sv.yes { background: color-mix(in srgb, var(--ok) 20%, var(--surface)); }
 .dv-sv.no { background: var(--surface-2); color: var(--faint); text-decoration: line-through; }
-.dv-sv.rd { border-color: var(--star); } .dv-sv.wr { border-color: var(--hard); }
+.dv-sieve.plain .no { text-decoration: none; }
+.dv-sv.rd { border-color: var(--star); } .dv-sv.wr { border-color: var(--hard); } .dv-sieve.plain .wr { border-color: var(--ok); }
 .dv-sv em { position: absolute; top: -8px; right: -4px; font: 700 9.5px var(--mono); background: var(--accent); color: #fff; border-radius: 4px; padding: 0 4px; }
 [data-theme="dark"] .dv-sv em { color: #0b1220; }
 
@@ -938,7 +939,7 @@ input.dv-scrub { width: 100%; margin: 2px 0 6px; display: block; }
 .dv-svg .nd.call text { font-size: 11.5px; } .dv-svg .nd.fin rect { fill: var(--surface-2); }
 .dv-svg .dv-tagg rect { fill: var(--accent); } .dv-svg .dv-tagg text { fill: #fff; font: 700 10.5px var(--mono); }
 [data-theme="dark"] .dv-svg .dv-tagg text { fill: #0b1220; }
-.dv-svg .rv { fill: var(--ok-text, var(--ok)); font-size: 11px; text-anchor: start; } .dv-svg .nd + .rv { text-anchor: start; }
+.dv-svg .rv { fill: var(--ok-text, var(--ok)); font-size: 11px; text-anchor: start; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; } .dv-svg .nd + .rv { text-anchor: start; }
 .dv-svg .nd.call + .rv { text-anchor: middle; }
 .dv-svg .ew { font-size: 11.5px; fill: var(--muted); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
 .dv-svg .bd rect { fill: var(--text); } .dv-svg .bd text { fill: var(--bg); font-size: 11px; }
