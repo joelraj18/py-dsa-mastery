@@ -789,6 +789,7 @@
       L.push(c.load.type === "Missing" ? "**Next:** keep the `class Solution` line and the name of the function as LeetCode gives them. Everything else is up to you." : "**Next:** read the message above, look at that line and the line before it, and check again. In an interview, just say: “that's a typo, let me fix it.”");
     } else if (f) {
       if (f.timeout) L.push("**Next:** find the loop that never ends. Which variable should change in every round, and does it change in EVERY branch?");
+      else if (f.err && f.err.type === "WrongKind") L.push("**Next:** look at your `return` lines. What kind of value does each of them give back, and what does the problem ask for?");
       else if (f.err) L.push(`**Next:** press **▶ Step through it** and stop just before line ${f.err.line || "…"}. What are the values there?`);
       else L.push(`**Next:** go through \`${LAB.argsText(p, f.args, 120)}\` by hand, or press **▶ Step through it**. At which step do you expect something else?`);
       const trap = (p.traps || []).map((t) => [t, CK.overlap(t, f.label + " " + (f.err ? f.err.type : ""))]).sort((a, b) => b[1] - a[1])[0];
@@ -1055,14 +1056,14 @@
   function checkHead(c) {
     const f = c.fail;
     if (c.load) return "✗ Your code doesn't run yet";
-    if (f) return `✗ ${f.timeout ? "Endless loop?" : f.err ? "It crashes" : "Wrong answer"} on ${/^Example|^a |^random/.test(f.label) ? esc(f.label.replace(/^random/, "a random")) : `“${esc(f.label)}”`}`;
+    if (f) return `✗ ${f.timeout ? "Endless loop?" : f.err ? (f.err.type === "WrongKind" ? "Wrong kind of answer" : "It crashes") : "Wrong answer"} on ${/^Example|^a |^random/.test(f.label) ? esc(f.label.replace(/^random/, "a random")) : `“${esc(f.label)}”`}`;
     if (c.speed === "slow") return "◐ Right answers, but too slow";
     if (c.speed === "wrong") return "◐ Right on small inputs, wrong on a large one";
     return `✓ Accepted · ${c.tests.length} tests${c.random ? ` + ${c.random} random inputs` : ""}`;
   }
   function checkCardHTML(m) {
     const p = byId(m.pid) || cur, c = m.check || {}, f = c.fail, rows = [], tests = c.tests || [], good = tests.filter((t) => t.ok).length;
-    if (c.load) rows.push(c.load.type === "Missing" ? esc(c.load.msg) : LAB.errorHTML(c.load, p));
+    if (c.load) rows.push(LAB.errorHTML(c.load, p));
     if (f) {
       rows.push(`<dl class="ex-io"><dt>input</dt><dd><code>${esc(LAB.argsText(p, f.args, 420))}</code></dd><dt>expected</dt><dd><code>${esc(LAB.resultText(p, f.want, f.args, 300))}</code></dd>${"out" in f ? `<dt class="b">yours</dt><dd class="b"><code>${esc(LAB.resultText(p, f.out, f.args, 300))}</code></dd>` : ""}</dl>`);
       if (f.timeout) rows.push(`Still running after ${f.seconds} seconds, so I stopped it.`);
@@ -1075,7 +1076,7 @@
     if (b && c.speed === "fine") rows.push(`<span class="muted">Large input (${esc(b.size)}): ${msText(b.ms)}, our solution ${msText(b.ref_ms)}.</span>`);
     else if (b && c.speed === "slow") rows.push(`Large input (${esc(b.size)}): ${b.timeout ? `not finished after ${b.seconds} seconds` : msText(b.ms)}. Our solution needs ${msText(b.ref_ms)}. LeetCode may say “Time Limit Exceeded”.`);
     else if (b && c.speed === "deep") rows.push(`<span class="muted">Large input (${esc(b.size)}): the recursion goes deeper than Python's normal limit of 1000 calls. LeetCode allows more.</span>`);
-    else if (b && c.speed === "wrong") rows.push(`Large input (${esc(b.size)})${b.err ? `: ${esc(b.err.type)}: ${esc(b.err.msg)}` : " gives a wrong answer"}.`);
+    else if (b && c.speed === "wrong") rows.push(`Large input (${esc(b.size)})${b.err ? `: ${esc(b.err.type)}: ${esc(b.err.msg)}` : ` gives a wrong answer${b.want ? `: <code>${esc(b.out)}</code> instead of <code>${esc(b.want)}</code>` : ""}`}.`);
     if (m.grow) rows.push(growHTML(m.grow));
     (c.lint || []).forEach((l) => rows.push(`⚠ ${l.line ? `<b>Line ${l.line}:</b> ` : ""}${inlineMD(l.msg)}`));
     if (tests.length) rows.push(`<details><summary>Tests (${good} of ${tests.length} passed${c.random ? `, and ${c.random} random inputs` : ""})</summary><div class="tc-row">${tests.map((t) => `<span class="tc ${t.ok ? "ok" : "bad"}"${t.args ? ` title="${esc(LAB.argsText(p, t.args, 300))}"` : ""}>${t.ok ? "✓" : "✗"} ${esc(t.label)}</span>`).join("")}</div></details>`);

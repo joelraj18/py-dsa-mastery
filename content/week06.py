@@ -184,7 +184,7 @@ p(50, "Pow(x, n)", "powx-n", "M", "myPow(x:float, n:int)->float", cmp="float", t
          "Multiplying in a loop is O(n): too slow for n = 2,000,000,000."],
   ex=[E(2.0, 10, out=1024.0), E(2.1, 3, out=9.261), E(2.0, -2, out=0.25, why="1 / 2² = 1 / 4")],
   edge={"power 0": (5.0, 0), "power 1": (3.0, 1), "negative base, odd power": (-2.0, 3), "negative base, even power": (-2.0, 4), "base 1": (1.0, 100), "between 0 and 1": (0.5, 4)},
-  gen="[g.choice([2.0, 0.5, 3.0, -2.0, 1.5, -0.5, 1.0]), g.int(-8, 10)]", big="[1.0000001, 2000000000]", show={"Example 1": (2.0, 10), "Example 3": (2.0, -2)},
+  gen="[g.choice([2.0, 0.5, 3.0, -2.0, 1.5, -0.5, 1.0]), g.int(-8, 8)]", big="[1.000000004, 2000000000]", show={"Example 1": (2.0, 10), "Example 3": (2.0, -2)},
   ask=["Can n be negative or zero?", "Can x be 0?", "How exact must the answer be?"],
   follow=["Write it without recursion. (Walk through the bits of n.)", "Calculate `x^n mod m` for very large n. (Python: `pow(x, n, m)`.)", "Use the same trick for the n-th Fibonacci number."])
 sol("Halve the power", "O(log n)", "O(log n)", '''
@@ -407,12 +407,12 @@ p(17, "Letter Combinations of a Phone Number", "letter-combinations-of-a-phone-n
   task="On a phone keypad 2 is abc, 3 is def, … 9 is wxyz. Return every word the `digits` could stand for.",
   idea="One position per digit. For each digit try each of its letters, then go on to the next digit. When all digits are used, the word is complete.",
   plan=["Map each digit to its letters.", "If the path is as long as `digits`, save it.", "For each letter of the next digit: choose, call again, undo."],
-  traps=["Empty input returns `[]`, not `[\"\"]`. Check it first.",
+  traps=["LeetCode always gives you at least one digit. If the input could be empty, the answer would be `[]`, not `[\"\"]`: that's what the first check is for.",
          "7 and 9 have four letters.",
          "Join the letters only when you save a word. Building new strings on the way costs more."],
-  ex=[E("23", out=["ad", "ae", "af", "bd", "be", "bf", "cd", "ce", "cf"]), E("2", out=["a", "b", "c"]), E("", out=[])],
-  edge={"empty": ("",), "four letters": ("9",), "same digit twice": ("22",)},
-  gen="[g.word(0, 3, '23456789')]", big="['2345678']", show={"Example 1": ("23",)},
+  ex=[E("23", out=["ad", "ae", "af", "bd", "be", "bf", "cd", "ce", "cf"]), E("2", out=["a", "b", "c"])],
+  edge={"four letters": ("9",), "same digit twice": ("22",), "four digits": ("2379",)},
+  gen="[g.word(1, 4, '23456789')]", big="['2345678']", show={"Example 1": ("23",)},
   ask=["Can the input be empty?", "Can 0 or 1 appear?", "Does the output order matter?"],
   follow=["Return only words that are in a dictionary. (Trie.)", "How many results are there for n digits? (Between 3ⁿ and 4ⁿ.)", "Write it with `itertools.product` in one line."])
 sol("Backtracking", "O(n · 4ⁿ)", "O(n)", '''

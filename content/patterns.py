@@ -1286,7 +1286,7 @@ pat("py-limits", "PY", "Which complexity is fast enough?", "constraints | n ≤ 
     "The size of the input tells you which solution they expect. Look at the constraints first.", [],
     ["Rule of thumb for Python: about 10 million simple steps per second.", "Say it out loud: “n is up to 100,000, so O(n²) is too slow. I need O(n) or O(n log n).”"],
     table={"head": ["n up to", "Fast enough", "Typical patterns"], "rows": [
-        ["10–12", "O(n!)", "all orders, backtracking"], ["20", "O(2ⁿ)", "all subsets"], ["500", "O(n³)", "three loops, DP over ranges"],
+        ["10", "O(n!)", "all orders, backtracking"], ["20", "O(2ⁿ)", "all subsets"], ["200", "O(n³)", "three loops, DP over ranges"],
         ["5,000", "O(n²)", "two loops, table over two strings"], ["100,000", "O(n log n)", "sorting, heap, binary search"],
         ["1,000,000", "O(n)", "hash map, two pointers, window, stack"], ["10⁹ and more", "O(log n) or O(1)", "binary search, maths"]]})
 pat("py-costs", "PY", "What does it cost?", "hidden O(n) | list or set?",

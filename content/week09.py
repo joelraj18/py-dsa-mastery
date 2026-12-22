@@ -68,8 +68,8 @@ p(743, "Network Delay Time", "network-delay-time", "M", "networkDelayTime(times:
          "Old entries stay in the heap. Skip nodes that are already final.",
          "Dijkstra needs times that aren't negative. With negative ones use Bellman-Ford."],
   ex=[E([[2, 1, 1], [2, 3, 1], [3, 4, 1]], 4, 2, out=2), E([[1, 2, 1]], 2, 1, out=1), E([[1, 2, 1]], 2, 2, out=-1, why="node 1 is never reached")],
-  edge={"one node": ([], 1, 1), "not reachable": ([[1, 2, 5]], 3, 1), "the detour is faster": ([[1, 2, 10], [1, 3, 1], [3, 2, 1]], 3, 1), "a circle": ([[1, 2, 1], [2, 1, 1]], 2, 1)},
-  gen="(lambda n: [[[a + 1, b + 1, g.int(1, 9)] for a, b in g.edges(n, .4)], n, g.int(1, n)])(g.int(1, 6))", big="[[[i, i + 1, 1] for i in range(1, 2000)] + [[i, i + 3, 5] for i in range(1, 2000 - 3)], 2000, 1]",
+  edge={"no waiting": ([[1, 2, 0]], 2, 1), "the last one decides": ([[1, 2, 1], [1, 3, 9]], 3, 1), "not reachable": ([[1, 2, 5]], 3, 1), "the detour is faster": ([[1, 2, 10], [1, 3, 1], [3, 2, 1]], 3, 1), "a circle": ([[1, 2, 1], [2, 1, 1]], 2, 1)},
+  gen="(lambda n: (lambda e: [e, n, g.int(1, n)] if e else None)([[a + 1, b + 1, g.int(0, 9)] for a, b in g.edges(n, .4)]))(g.int(2, 6))", big="[[[i, i + 1, 1] for i in range(1, 2000)] + [[i, i + 3, 5] for i in range(1, 2000 - 3)], 2000, 1]",
   show={"Example 1": ([[2, 1, 1], [2, 3, 1], [3, 4, 1]], 4, 2), "the detour is faster": ([[1, 2, 7], [1, 3, 2], [3, 2, 3], [2, 4, 1]], 4, 1)},
   ask=["Can times be negative? (No.)", "Are the connections one-way?", "Do nodes count from 1?"],
   follow=["Return the path as well. (Remember where you came from.)", "All times are equal. (Then breadth-first search is enough.)", "At most k stops. (Cheapest Flights: LeetCode 787.)"])

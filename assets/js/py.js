@@ -18,7 +18,7 @@
         try {
           postMessage({ state: "Downloading Python (about 12 MB, only the first time)…" });
           importScripts(m.boot.base + "pyodide.js");
-          py = await self.loadPyodide({ indexURL: m.boot.base });
+          py = await self.loadPyodide({ indexURL: m.boot.base, stdin: () => null });      // input() finds nothing, like on LeetCode
           postMessage({ state: "Starting Python…" });
           Object.entries(m.boot.src).forEach(([name, text]) => py.FS.writeFile("/home/pyodide/" + name, text));
           py.runPython("import sys\nsys.dont_write_bytecode = True\nif '/home/pyodide' not in sys.path: sys.path.insert(0, '/home/pyodide')\nimport harness");
@@ -27,6 +27,12 @@
         return;
       }
       try {
+        for (const name of ["sortedcontainers", "numpy"]) {       // LeetCode has them too: fetched when the code imports one
+          if (!new RegExp("(import|from)\\s+" + name).test(m.text) || py.loadedPackages[name]) continue;
+          postMessage({ id: m.id, tell: JSON.stringify({ stage: "package", label: name }) });
+          await py.loadPackage(name, { messageCallback() {}, errorCallback() {} });
+          postMessage({ id: m.id, tell: '{"stage":"go"}' });
+        }
         const serve = py.globals.get("harness").serve;
         const out = serve(m.text, (t) => postMessage({ id: m.id, tell: t }));
         serve.destroy();
@@ -58,7 +64,13 @@
         else if (m.ready) { clearTimeout(slow); set("ready"); ok(); }
         else if (m.failed) { clearTimeout(slow); fail(m.failed); }
         else if (busy && m.id === busy.id) {
-          if (m.tell) { const t = JSON.parse(m.tell); busy.last = t; arm(busy); if (busy.onTell) busy.onTell(t); return; }
+          if (m.tell) {
+            const t = JSON.parse(m.tell), load = t.stage === "package";
+            arm(busy, load ? 60000 : 0);
+            if (!load && t.stage !== "go") busy.last = t;
+            if (busy.onTell && t.stage !== "go") busy.onTell(t);
+            return;
+          }
           const b = busy; busy = null; clearTimeout(b.timer);
           if (m.crash) { b.no({ crash: true, message: m.crash }); restart(); } else b.ok(JSON.parse(m.out));
           next();
@@ -73,7 +85,7 @@
   function restart() { if (worker) worker.terminate(); worker = null; ready = null; set("off"); }
 
   // the clock starts again with every progress message
-  function arm(b) {
+  function arm(b, extra) {
     clearTimeout(b.timer);
     b.timer = setTimeout(() => {
       if (busy !== b) return;
@@ -81,7 +93,7 @@
       b.no({ timeout: true, seconds: Math.round(b.ms / 1000), last: b.last });
       boot().catch(() => {});       // have a fresh one ready for the next run
       next();
-    }, b.ms);
+    }, b.ms + (extra || 0));
   }
 
   function next() {

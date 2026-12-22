@@ -119,7 +119,7 @@ class Solution:
         intervals.sort(key=lambda iv: iv[0])            #: Sort by start: {intervals}.
         res = []
         for start, end in intervals:                    #: Next interval: {[start, end]}. || Every interval is handled.
-            if res and start <= res[-1][1]:             #: It starts at {start}, before the last one ends ({res[-1][1]}): they overlap. || {="Nothing in the result yet." if not res else "It starts at " + str(start) + ", after the last one ended (" + str(res[-1][1]) + "): no overlap."}
+            if res and start <= res[-1][1]:             #: It starts at {start}, and the last one goes up to {res[-1][1]}: they {="touch" if start == res[-1][1] else "overlap"}. || {="Nothing in the result yet." if not res else "It starts at " + str(start) + ", after the last one ended (" + str(res[-1][1]) + "): no overlap."}
                 res[-1][1] = max(res[-1][1], end)       #: Stretch the last interval to {res[-1]}.
             else:
                 res.append([start, end])                #: Add it as a new interval.
@@ -221,7 +221,7 @@ p(35, "Search Insert Position", "search-insert-position", "E", "searchInsert(num
   plan=["The answer is somewhere from 0 to `len(nums)`, so use `hi = len(nums)`.", "If `nums[mid] < target`, the answer is to the right: `lo = mid + 1`.", "Otherwise `mid` could be the answer: `hi = mid`.", "When `lo == hi`, that's the answer."],
   traps=["`hi` starts at `len(nums)`, because the target may belong after the last number.",
          "Use `hi = mid`, not `mid - 1`: `mid` itself may be the answer.",
-         "With this style the loop is `while lo < hi`. Writing `<=` never ends."],
+         "With this style the loop is `while lo < hi`. With `<=` it may never end."],
   ex=[E([1, 3, 5, 6], 5, out=2), E([1, 3, 5, 6], 2, out=1), E([1, 3, 5, 6], 7, out=4)],
   edge={"before everything": ([3, 5], 1), "after everything": ([3, 5], 9), "one number": ([1], 1), "between two": ([1, 3], 2)},
   gen="[sorted(g.uniq(1, 9, -9, 9)), g.int(-10, 10)]", big="[list(range(0, 200000, 2)), 77777]", show={"Example 1": ([1, 3, 5, 6], 5), "after everything": ([1, 3, 5, 6, 8], 9)},

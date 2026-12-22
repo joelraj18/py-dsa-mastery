@@ -167,6 +167,11 @@
   }
   function diffHint(p, want, got, args) {
     if (got === undefined || got === null || J(got) === J(want)) return "";
+    const place = /\((.*)\)->(?:void|prefix)@(\d)$/.exec(String(p.sig).replace(/\s/g, ""));      // the answer is the list you got, changed
+    if (place && isA(got) && isA(want) && got.length === want.length && J(got) === J((args[place[2]] || []).slice(0, got.length))) {
+      const x = place[1].split(",")[place[2]].split(":")[0];
+      return `\`${x}\` itself hasn't changed. You have to change the list that you get: a new list doesn't count, and \`${x} = …\` only makes a new one (\`${x}[:] = …\` works).`;
+    }
     if (want === null) return "There's no answer for this input, so return `None`.";
     if (kind(want) !== kind(got)) return `The answer should be ${kind(want)}, but you return ${kind(got)}.`;
     if (typeof want === "boolean") return want ? "The answer is `True` here, so one of your checks says no too early." : "The answer is `False` here, so there's a case that you don't notice.";
@@ -356,7 +361,7 @@
       if (f.timeout) out.add("loop");
       else if (f.err) {
         const t = f.err.type, m = f.err.msg || "";
-        out.add(t === "IndexError" ? "range" : t === "KeyError" ? "key" : t === "RecursionError" ? "base" : /NoneType/.test(m) ? (t === "AttributeError" ? "follow" : "ret") : t === "ZeroDivisionError" ? "div" : t === "UnboundLocalError" || t === "NameError" ? "names" : labelKind(f.label));
+        out.add(t === "IndexError" ? "range" : t === "KeyError" ? "key" : t === "RecursionError" ? "base" : /NoneType/.test(m) ? (t === "AttributeError" ? "follow" : "ret") : t === "WrongKind" ? "ret" : t === "ZeroDivisionError" ? "div" : t === "UnboundLocalError" || t === "NameError" ? "names" : labelKind(f.label));
       } else if (f.out === null && f.want !== null) out.add("ret");
       else out.add(labelKind(f.label));
       if (fix && FIX_WEAK[fix.id]) out.add(FIX_WEAK[fix.id]);
@@ -371,7 +376,7 @@
     if (r.load) out.push(`The code DOESN'T RUN: ${r.load.type}${r.load.line ? ` on line ${r.load.line}` : ""}: ${r.load.msg}`);
     else if (r.fail) {
       const f = r.fail, ok = r.tests.filter((t) => t.ok).length;
-      out.push(`${f.timeout ? "ENDLESS LOOP (stopped)" : f.err ? "The code CRASHES" : "WRONG ANSWER"} on the test "${f.label}". ${ok} of ${r.tests.length} tests pass.`);
+      out.push(`${f.timeout ? "ENDLESS LOOP (stopped)" : f.err ? (f.err.type === "WrongKind" ? "The code runs, but returns the WRONG KIND OF VALUE" : "The code CRASHES") : "WRONG ANSWER"} on the test "${f.label}". ${ok} of ${r.tests.length} tests pass.`);
       out.push(`Input: ${A(f.args)}`, `Expected: ${R(f.want, f.args)}`);
       if (f.err) out.push(`Error: ${f.err.type}${f.err.line ? ` on line ${f.err.line}` : ""}: ${f.err.msg}`);
       else if ("out" in f) { out.push(`The learner's answer: ${R(f.out, f.args)}`); const d = diffHint(p, f.want, f.out, f.args); if (d) out.push("Difference: " + d); }

@@ -22,7 +22,7 @@
           const out = [], res = [], st = [], val = {}, add = (me, note, o = {}) => out.push({ me, st: st.slice(), res: res.slice(), val: { ...val }, note, ...o });
           if (S.mode === "level") {
             let q = [root]; add(null, "Put the root into a queue. Then handle the queue **one level at a time**.", { q: [5] });
-            let d = 0; while (q.length) { const nx = [], lv = []; q.forEach((t, i) => { res.push(t.v); lv.push(t.v); if (t.l) nx.push(t.l); if (t.r) nx.push(t.r); add(t.v, `Level ${d}: take ${t.v} from the front${t.l || t.r ? `, put its children ${[t.l, t.r].filter(Boolean).map((x) => x.v).join(" and ")} at the back` : ", no children"}.`, { q: q.slice(i + 1).concat(nx).map((x) => x.v) }); }); d++; q = nx; }
+            let d = 0; while (q.length) { const nx = [], lv = []; q.forEach((t, i) => { res.push(t.v); lv.push(t.v); if (t.l) nx.push(t.l); if (t.r) nx.push(t.r); add(t.v, `Level ${d}: take ${t.v} from the front${t.l || t.r ? `, put its ${t.l && t.r ? "children" : "child"} ${[t.l, t.r].filter(Boolean).map((x) => x.v).join(" and ")} at the back` : ", no children"}.`, { q: q.slice(i + 1).concat(nx).map((x) => x.v) }); }); d++; q = nx; }
             add(null, `Order: ${res.join(", ")}. It took ${d} levels.`, { q: [], end: 1 }); return out;
           }
           const say = { pre: "before its children", in: "after the left side, before the right side", post: "after both sides" }[S.mode];

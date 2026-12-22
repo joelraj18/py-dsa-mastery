@@ -288,7 +288,7 @@ p(236, "Lowest Common Ancestor of a Binary Tree", "lowest-common-ancestor-of-a-b
          "Compare nodes with `is` (or `==`), not values.",
          "In a binary search tree there's an easier way: compare the values and go left or right. (LeetCode 235.)"],
   ex=[E([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4], 5, 1, out=3), E([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4], 5, 4, out=5, why="a node counts as its own ancestor"), E([1, 2], 1, 2, out=1)],
-  edge={"one is above the other": ([1, 2, None, 3], 2, 3), "brothers": ([1, 2, 3], 2, 3), "far apart": ([1, 2, 3, 4, 5, 6, 7], 4, 7), "both on the left": ([1, 2, 3, 4, 5], 4, 5)},
+  edge={"one is above the other": ([1, 2, None, 3], 2, 3), "siblings": ([1, 2, 3], 2, 3), "far apart": ([1, 2, 3, 4, 5, 6, 7], 4, 7), "both on the left": ([1, 2, 3, 4, 5], 4, 5)},
   gen="(lambda t: [t, *r.sample([x for x in t if x is not None], 2)])(g.tree(2, 9, 0, 30, True))", big="[list(range(4000)), 4000 - 1, 2500]",
   show={"Example 1": ([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4], 5, 1), "Example 2": ([3, 5, 1, 6, 2], 5, 2)},
   ask=["Do both nodes always exist?", "Can a node be its own ancestor? (Yes.)", "Are the values unique?"],

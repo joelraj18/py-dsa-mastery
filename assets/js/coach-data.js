@@ -57,10 +57,10 @@ window.COACH_ANSWERS = {
   lc3: ["", "Just the length.", "Yes, `A` and `a` are different."],
   lc424: ["Yes.", "Yes.", ""],
   lc209: ["Yes.", "At least the target.", "0."],
+  /* ---------------- Week 3 ---------------- */
   lc567: ["Yes.", "Yes. Then the answer is False.", "True or False."],
   lc76: ["Yes, every copy has to be in the window.", "", "Yes."],
   lc239: ["Yes.", "n goes up to 100,000, and k can be just as large.", "Yes."],
-  /* ---------------- Week 3 ---------------- */
   lc14: ["No, there's at least one word.", "Yes. Then the answer is an empty string.", "All letters are lowercase."],
   lc344: ["In place, with O(1) extra memory.", "No, at least one character.", "Nothing. I look at the list you changed."],
   lc387: ["Yes.", "The index.", "-1."],
@@ -68,39 +68,39 @@ window.COACH_ANSWERS = {
   lc5: ["The text.", "Any of them.", "Yes, `A` and `a` are different."],
   lc647: ["Yes.", "Yes. Different positions count separately.", "Up to 1000 letters, so O(n²) is fine."],
   lc8: ["Return 0.", "", "Spaces, then at most one `+` or `-`."],
+  /* ---------------- Week 4 ---------------- */
   lc912: ["Yes, but not more than you need.", "No.", "From -50,000 to 50,000. Still, write one that works for any range, in O(n log n)."],
   lc75: ["Yes.", "Two are fine to start with. Then try one.", "Yes."],
   lc56: ["No.", "Yes: `[1, 4]` and `[4, 5]` become `[1, 5]`.", "Yes."],
   lc57: ["Yes, both.", "Yes.", "Yes. Then the answer is just the new interval."],
-  /* ---------------- Week 4 ---------------- */
   lc704: ["Yes, from small to large.", "No, all numbers are different.", "-1."],
   lc35: ["No.", "Yes. Then the answer is the length of the list.", "No, at least one number."],
   lc34: ["Yes.", "Yes.", "`[-1, -1]`."],
   lc33: ["", "Yes, the list may simply be sorted.", "That doesn't matter: the list was cut at some unknown place and the parts were swapped."],
   lc153: ["No.", "Yes.", "The value."],
   lc875: ["", "", "Up to a billion bananas in a pile, so trying every speed is too slow."],
+  /* ---------------- Week 5 ---------------- */
   lc20: ["No.", "It doesn't happen: there's at least one bracket.", "`()`, `[]` and `{}`."],
   lc155: ["", "Yes.", ""],
   lc150: ["Towards zero: `-7 / 2` gives `-3`.", "Yes.", "Yes."],
   lc496: ["", "Yes.", "-1."],
   lc739: ["No, it has to be strictly warmer.", "0 for that day.", "Up to 100,000, so O(n²) is too slow."],
   lc232: ["", "On average is fine.", "Push, look at the top, pop from the top, and check if it's empty."],
-  /* ---------------- Week 5 ---------------- */
   lc206: ["Yes.", "Change the pointers. You don't need new nodes.", "Yes."],
   lc876: ["The second one.", "No, at least one node.", "The node."],
   lc141: ["Yes.", "Yes, so compare nodes, not values.", "Start with it if you like. Then try O(1)."],
   lc21: ["Yes, one or both.", "Reuse them.", "Yes."],
+  /* ---------------- Week 6 ---------------- */
   lc19: ["Yes.", "Yes: 1 is the last node.", "Two are fine. Then try one."],
   lc234: ["Yes, but mention it. Some people want it put back.", "Start with it. The follow-up is O(1).", "No, at least one node."],
   lc2: ["Yes, the ones come first.", "", ""],
-  /* ---------------- Week 6 ---------------- */
   lc509: ["With 0: F(0) = 0 and F(1) = 1.", "At most 30.", "Only the last."],
   lc50: ["Yes, both.", "Only if n is positive.", "Within 0.00001."],
   lc78: ["", "No, any order.", "At most 10."],
   lc46: ["No.", "No, any order.", "At most 6."],
   lc77: ["No: `[1, 2]` and `[2, 1]` are the same.", "No.", "No."],
   lc39: ["Yes, as often as you like.", "Yes.", "No."],
-  lc17: ["Yes. Then return an empty list.", "No, only 2 to 9.", "No."],
+  lc17: ["No, there's at least one digit. If there were none, you'd return an empty list.", "No, only 2 to 9.", "No."],
   /* ---------------- Week 7 ---------------- */
   lc94: ["Yes.", "Yes. Then try it with your own stack.", "Yes."],
   lc144: ["Yes.", "Yes. Then try it with your own stack.", "At most 100 nodes, so recursion is safe."],
@@ -123,9 +123,9 @@ window.COACH_ANSWERS = {
   lc994: ["", "Then the answer is 0.", "Yes."],
   lc133: ["Yes. Then you get `None` and return `None`.", "Yes.", "Yes."],
   lc207: ["Yes.", "No.", "Only yes or no."],
+  /* ---------------- Week 9 ---------------- */
   lc210: ["An empty list.", "Yes.", "Yes."],
   lc743: ["", "Yes.", "Yes."],
-  /* ---------------- Week 9 ---------------- */
   lc70: ["Yes.", "Yes: 1 + 2 and 2 + 1 are two ways.", "No, n is at least 1."],
   lc198: ["Yes.", "Yes.", "In a line. The circle is the follow-up."],
   lc322: ["Yes.", "-1.", "Yes. Then the answer is 0."],

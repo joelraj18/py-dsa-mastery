@@ -49,9 +49,9 @@ p(167, "Two Sum II", "two-sum-ii-input-array-is-sorted", "M", "twoSum(numbers:in
          "This only works because the list is sorted. On an unsorted list, use the hash map from Two Sum.",
          "Use `l < r`, not `l <= r`: the same element can't be used twice."],
   ex=[E([2, 7, 11, 15], 9, out=[1, 2]), E([2, 3, 4], 6, out=[1, 3]), E([-1, 0], -1, out=[1, 2])],
-  edge={"two numbers": ([-1, 0], -1), "same number twice": ([3, 3], 6), "negative numbers": ([-5, -3, 0, 2, 9], -3), "pair in the middle": ([1, 4, 6, 20], 10), "pair at the ends": ([1, 5, 6, 30], 31)},
-  gen="(lambda a, i, j: [a, a[i] + a[j]] if sum(a[x] + a[y] == a[i] + a[j] for x in range(len(a)) for y in range(x)) == 1 else None)(*(lambda a: (a, *r.sample(range(len(a)), 2)))(g.up(2, 7, -9, 9)))",
-  big="[list(range(30000)), 59997]", show={"Example 1": ([2, 7, 11, 15], 9), "a longer list": ([1, 3, 4, 6, 8, 11, 15], 14)},
+  edge={"two numbers": ([-1, 0], -1), "same number twice": ([3, 3], 6), "negative numbers": ([-5, -3, 0, 2, 9], 4), "pair in the middle": ([1, 4, 6, 20], 10), "pair at the ends": ([1, 5, 6, 30], 31)},
+  gen="g.pair(g.up(2, 7, -9, 9))",
+  big="[list(range(30000)), 59997]", show={"Example 1": ([2, 7, 11, 15], 9), "a longer list": ([1, 3, 4, 6, 8, 11, 15], 10)},
   ask=["Is there always exactly one answer?", "Do positions count from 0 or 1?", "Can the numbers be negative?"],
   follow=["Why can we throw away `numbers[l]` for good when the sum is too small?", "Return all the pairs, without repeats.", "Three numbers instead of two. (3Sum: LeetCode 15.)"])
 sol("Two pointers", "O(n)", "O(1)", '''
@@ -85,7 +85,7 @@ p(15, "3Sum", "3sum", "M", "threeSum(nums:int[])->int[][]", cmp="groups",
          "When you skip a repeated fixed number, compare with the one **before** (`nums[i] == nums[i - 1]`), or you lose `[-1, -1, 2]`.",
          "Once `nums[i]` is positive you can stop: the numbers to its right are even bigger."],
   ex=[E([-1, 0, 1, 2, -1, -4], out=[[-1, -1, 2], [-1, 0, 1]]), E([0, 1, 1], out=[]), E([0, 0, 0], out=[[0, 0, 0]])],
-  edge={"all zeros": ([0, 0, 0, 0],), "no answer": ([1, 2, 3],), "same number used twice": ([-2, 1, 1],), "many repeats": ([-2, 0, 0, 2, 2],), "only negatives": ([-5, -1, -2],)},
+  edge={"all zeros": ([0, 0, 0, 0],), "no answer": ([1, 2, 3],), "same number used twice": ([-2, 1, 1],), "many repeats": ([-2, 0, 0, 2, 2],), "only negatives": ([-5, -1, -2],), "zeros after a negative": ([-5, 0, 0, 0],)},
   gen="[g.ints(3, 8, -4, 4)]", big="[g.uniq(1000, 1000, -90000, 90000)]",
   show={"Example 1": ([-1, 0, 1, 2, -1, -4],), "many repeats": ([-2, 0, 0, 2, 2],)},
   ask=["Does the order of the triplets matter?", "Can a number be used more than once? (Only if it appears more than once.)", "How long is the list? (n = 3000, so O(n²) is fine and O(n³) isn't.)"],
@@ -114,7 +114,7 @@ class Solution:
                     while l < r and nums[l] == nums[l - 1]:     #: {nums[l]} again: it would give the same triplet. || No repeat to skip.
                         l += 1                          #: Skip it.
         return res                                      #: All different triplets.
-''', ["nums ptr=i,l,r", "res"])
+''', ["nums ptr=i,l,r", "res"], note="The memory doesn't count the answer. (Python's own sort may use up to O(n) inside.)")
 sol("Fix one + set", "O(n²)", "O(n)", '''
 class Solution:
     def threeSum(self, nums: List[int]) -> List[List[int]]:
@@ -321,8 +321,8 @@ p(424, "Longest Repeating Character Replacement", "longest-repeating-character-r
          "`most` may stay too high after shrinking. That's fine: the answer only grows when a higher count is found.",
          "All letters are upper case, so there are at most 26 counts."],
   ex=[E("ABAB", 2, out=4, why="change both As or both Bs"), E("AABABBA", 1, out=4, why="AABA → AAAA")],
-  edge={"k = 0": ("AABBB", 0), "k is larger than the string": ("ABC", 5), "one letter": ("A", 0), "all the same": ("AAAA", 1), "best letter changes": ("AAABBBB", 1)},
-  gen="[g.word(1, 9, 'ABC'), g.int(0, 3)]", big="['AB' * 20000, 100]", show={"Example 2": ("AABABBA", 1), "k = 0": ("AABBB", 0)},
+  edge={"k = 0": ("AABBB", 0), "k = the whole string": ("ABC", 3), "one letter": ("A", 0), "all the same": ("AAAA", 1), "best letter changes": ("AAABBBB", 1)},
+  gen="(lambda w: [w, g.int(0, min(3, len(w)))])(g.word(1, 9, 'ABC'))", big="['AB' * 20000, 100]", show={"Example 2": ("AABABBA", 1), "k = 0": ("AABBB", 0)},
   ask=["Only upper-case letters?", "Can k be 0?", "Must I use all k changes? (No, at most k.)"],
   follow=["Why is it safe not to lower `most` when the window shrinks?", "Return the substring and the changes.", "Only zeros and ones: longest run of 1s after flipping k zeros. (LeetCode 1004.)"])
 sol("Window with letter counts", "O(n)", "O(1)", '''

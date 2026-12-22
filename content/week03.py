@@ -63,7 +63,7 @@ p(76, "Minimum Window Substring", "minimum-window-substring", "H", "minWindow(s:
          "Save the start and the size, not the substring itself. Slicing in the loop copies text each time."],
   ex=[E("ADOBECODEBANC", "ABC", out="BANC"), E("a", "a", out="a"), E("a", "aa", out="", why="s has only one a")],
   edge={"not possible": ("abc", "xyz"), "repeats needed": ("aab", "aa"), "t is all of s": ("abc", "cab"), "best window at the start": ("abxxab", "ab"), "upper and lower case differ": ("aA", "AA")},
-  gen="[g.word(1, 10, 'abc'), g.word(1, 3, 'abc')]", big="['abc' * 15000 + 'z', 'zcba']", show={"Example 1": ("ADOBECODEBANC", "ABC"), "repeats needed": ("abaacab", "aac")},
+  gen="[g.word(1, 10, 'abc'), g.word(1, 3, 'abc')]", big="['abc' * 15000 + 'z', 'zcba']", show={"Example 1": ("ADOBECODEBANC", "ABC"), "repeats needed": ("abaacb", "aac")},
   brute='''
 class Solution:
     def minWindow(self, s, t):
@@ -180,7 +180,7 @@ class Solution:
                     return first[:i]                        #: The common prefix is {ret}.
         return first                                        #: The whole first word is the prefix.
 ''', ["strs words col=i", "first hide"])
-sol("Shrink the prefix", "O(total letters)", "O(1)", '''
+sol("Shrink the prefix", "O(m · (n + m))", "O(m)", '''
 class Solution:
     def longestCommonPrefix(self, strs: List[str]) -> str:
         prefix = strs[0]                            #: Start with the whole first word.
@@ -188,7 +188,7 @@ class Solution:
             while not word.startswith(prefix):      #: {word} doesn't start with {prefix}. || {word} starts with {prefix}.
                 prefix = prefix[:-1]                #: Cut the last letter: {prefix}.
         return prefix                               #: What's left is the common prefix.
-''', ["strs words", "prefix"], note="Every text starts with the empty string, so the while loop always ends.")
+''', ["strs words", "prefix"], note="n words, m letters in the first one: each cut copies the prefix. Every text starts with the empty string, so the while loop always ends.")
 
 p(344, "Reverse String", "reverse-string", "E", "reverseString(s:str[])->void@0",
   tags="string, two pointers, in place", pats="two-ends",
@@ -345,7 +345,7 @@ p(647, "Palindromic Substrings", "palindromic-substrings", "M", "countSubstrings
   edge={"one letter": ("z",), "even length": ("abba",), "no long palindromes": ("abcd",), "two equal letters": ("aa",)},
   gen="[g.word(1, 9, 'ab')]", big="['ab' * 400]", show={"Example 2": ("aaa",), "even length": ("abba",)},
   ask=["Do single letters count?", "Do repeated palindromes count more than once?", "How long can the string be?"],
-  follow=["Count only the different palindromes.", "Count palindromic subsequences. (LeetCode 730: hard.)", "How many middles does a string of length n have? (2n − 1.)"])
+  follow=["Count only the different palindromes.", "Count the different palindromic subsequences. (LeetCode 730: hard.)", "How many middles does a string of length n have? (2n − 1.)"])
 sol("Expand around each middle", "O(n²)", "O(1)", '''
 class Solution:
     def countSubstrings(self, s: str) -> int:

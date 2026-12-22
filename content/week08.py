@@ -57,7 +57,7 @@ class Solution:
     def findKthLargest(self, nums: List[int], k: int) -> int:
         nums.sort()         #: Sorted: {nums}.
         return nums[-k]     #: The {=nth(k)} from the end is {ret}.
-''', ["nums"], note="Two lines. A fine first answer, then improve it.")
+''', ["nums"], note="Two lines. A fine first answer, then improve it. (Python's own sort may use up to O(n) memory inside.)")
 
 p(703, "Kth Largest Element in a Stream", "kth-largest-element-in-a-stream", "E", "class KthLargest", cmp="ops",
   tags="heap, design, data stream", pats="heap-topk",
@@ -290,7 +290,7 @@ p(547, "Number of Provinces", "number-of-provinces", "M", "findCircleNum(isConne
          "Mark a city as visited before you visit its neighbours, or two cities keep calling each other.",
          "Don't treat the matrix like the islands grid. Here a row is a city, not a place on a map."],
   ex=[E([[1, 1, 0], [1, 1, 0], [0, 0, 1]], out=2), E([[1, 0, 0], [0, 1, 0], [0, 0, 1]], out=3)],
-  edge={"one city": ([[1]],), "all connected": ([[1, 1], [1, 1]],), "connected through another": ([[1, 1, 0], [1, 1, 1], [0, 1, 1]],), "two pairs": ([[1, 0, 1, 0], [0, 1, 0, 1], [1, 0, 1, 0], [0, 1, 0, 1]],)},
+  edge={"one city": ([[1]],), "all connected": ([[1, 1], [1, 1]],), "connected through another": ([[1, 1, 0], [1, 1, 1], [0, 1, 1]],), "two pairs": ([[1, 0, 1, 0], [0, 1, 0, 1], [1, 0, 1, 0], [0, 1, 0, 1]],), "one city knows everyone": ([[1, 1, 1, 1, 1], [1, 1, 1, 0, 0], [1, 1, 1, 0, 0], [1, 0, 0, 1, 0], [1, 0, 0, 0, 1]],)},
   gen="[g.linked(g.int(1, 6), .3)]", big="[g.linked(200, .01)]", show={"four cities": ([[1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1], [0, 0, 1, 1]],), "a chain": ([[1, 1, 0], [1, 1, 1], [0, 1, 1]],)},
   ask=["Is the matrix symmetric?", "Is a city connected to itself? (Yes, the diagonal is 1.)", "How many cities?"],
   follow=["Solve it with union-find. When is that better?", "The input is a list of edges instead. What does that change? (O(n + edges).)", "Connections are added over time, and you must report the count after each. (Union-find.)"])

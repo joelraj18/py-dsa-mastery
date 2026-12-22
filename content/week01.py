@@ -13,7 +13,7 @@ p(1, "Two Sum", "two-sum", "E", "twoSum(nums:int[], target:int)->int[]", cmp="pa
          "Duplicates are fine: for `[3, 3]` the first 3 is in the map when you reach the second."],
   ex=[E([2, 7, 11, 15], 9, out=[0, 1], why="2 + 7 = 9"), E([3, 2, 4], 6, out=[1, 2], why="2 + 4 = 6 (3 + 3 would use one element twice)"), E([3, 3], 6, out=[0, 1])],
   edge={"same number twice": ([3, 3], 6), "negative numbers": ([-3, 4, 3, 90], 0), "zeros": ([0, 4, 3, 0], 0), "pair at the very end": ([1, 2, 3, 4, 5, 6], 11), "just two numbers": ([5, -2], 3)},
-  gen="(lambda a: [a, sum(r.sample(a, 2))])(g.ints(2, 8, -9, 9))",
+  gen="g.pair(g.ints(2, 8, -9, 9))",
   big="[list(range(1, 20001)), 39999]",
   ask=["Is there always exactly one answer, or can there be none or several?", "Is the list sorted?", "Can numbers be negative or repeat?"],
   follow=["What if the list is sorted? (Two pointers, O(1) memory: LeetCode 167.)", "Return all pairs instead of one. How do you avoid repeating a pair?", "What if the numbers arrive one at a time and you must answer after each one?"])
@@ -66,7 +66,7 @@ class Solution:
             if nums[i] == nums[i - 1]:            #: {nums[i - 1]} and {nums[i]} are equal: a duplicate. || {nums[i - 1]} and {nums[i]} are different.
                 return True                       #: Found one, so return True.
         return False                              #: All neighbours are different, so no value repeats.
-''', ["nums"], note="Uses no extra set, but changes the input list. Ask before you sort someone else's data.")
+''', ["nums"], note="Uses no extra set, but changes the input list, so ask before you sort someone else's data. (Python's own sort may use up to O(n) memory inside.)")
 
 p(242, "Valid Anagram", "valid-anagram", "E", "isAnagram(s:str, t:str)->bool",
   tags="string, hash map, counting", pats="count-map",
@@ -77,7 +77,7 @@ p(242, "Valid Anagram", "valid-anagram", "E", "isAnagram(s:str, t:str)->bool",
          "`sorted(s) == sorted(t)` works, but it's O(n log n). Mention the O(n) version too.",
          "Comparing `set(s) == set(t)` is wrong: it ignores how many times each letter appears."],
   ex=[E("anagram", "nagaram", out=True), E("rat", "car", out=False, why="there is no c in rat")],
-  edge={"different lengths": ("ab", "a"), "same letters, different counts": ("aacc", "ccac"), "one letter": ("a", "a"), "identical strings": ("listen", "listen"), "reversed": ("abc", "cba")},
+  edge={"different lengths": ("ab", "a"), "same letters, different counts": ("aacc", "ccac"), "one letter": ("a", "a"), "identical strings": ("listen", "listen"), "reversed": ("abc", "cba"), "first and last letter of the alphabet": ("az", "za")},
   gen="(lambda w: [w, ''.join(g.shuffled(w)) if r.random() < .5 else g.word(1, 6, 'abc')])(g.word(1, 6, 'abc'))", big="['ab' * 30000, 'ba' * 30000]",
   ask=["Only lowercase letters, or any Unicode text?", "Do spaces and upper case count?", "Can the strings be empty?"],
   follow=["The inputs contain Unicode characters. Does your solution still work? (A dict does; an array of 26 doesn't.)", "Check many candidate words against one word. What would you pre-compute?", "Find all anagrams of `p` inside `s`. (Sliding window: LeetCode 438.)"])
@@ -118,7 +118,7 @@ p(49, "Group Anagrams", "group-anagrams", "M", "groupAnagrams(strs:str[])->str[]
          "Comparing every pair of words is O(n²). The key turns it into one pass.",
          "The empty string is a valid word, and its key is also the empty string."],
   ex=[E(["eat", "tea", "tan", "ate", "nat", "bat"], out=[["bat"], ["nat", "tan"], ["ate", "eat", "tea"]]), E([""], out=[[""]]), E(["a"], out=[["a"]])],
-  edge={"one empty string": ([""],), "no anagrams at all": (["ab", "cd", "ef"],), "all in one group": (["abc", "bca", "cab"],), "same word twice": (["go", "go", "og"],), "same letters, different counts": (["aab", "abb"],)},
+  edge={"one empty string": ([""],), "no anagrams at all": (["ab", "cd", "ef"],), "all in one group": (["abc", "bca", "cab"],), "same word twice": (["go", "go", "og"],), "same letters, different counts": (["aab", "abb"],), "first and last letter of the alphabet": (["az", "za", "zz"],)},
   gen="[g.words(1, 6, 0, 3, 'ab')]", big="[g.words(12000, 12000, 4, 7, 'abcdefg')]",
   show={"Example 1": (["eat", "tea", "tan", "ate", "nat", "bat"],), "same word twice": (["go", "go", "og", "no"],)},
   ask=["Does the order of the groups matter?", "Lowercase letters only?", "Can the same word appear twice?"],

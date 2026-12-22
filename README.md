@@ -27,7 +27,7 @@ No build step to use it, no dependencies: plain HTML/CSS/JS, so it runs straight
     **type your own input**. *Play all* runs it like a film; ← / → step, space plays, and a click on a line of code
     jumps to the next time it runs. Movement is skipped when your system asks for reduced motion.
   - **Try it**: a small code editor. *Run* shows your answer and what you printed. *Check answer* tests your code like
-    LeetCode does: the examples, awkward inputs, up to 200 random inputs and one large input for the speed.
+    LeetCode does: the examples, awkward inputs, up to 400 random inputs and one large input for the speed.
     *Visualize my code* steps through **your** code, and shows where a wrong answer goes wrong.
     Python runs in your browser ([Pyodide](https://pyodide.org), loaded from jsdelivr the first time you use it).
     An endless loop is stopped, so it can't freeze the page.

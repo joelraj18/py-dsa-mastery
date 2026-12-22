@@ -11,6 +11,7 @@ import ast
 import bisect
 import builtins
 import collections
+import collections.abc
 import contextlib
 import copy
 import functools
@@ -19,6 +20,7 @@ import io
 import itertools
 import json
 import math
+import operator
 import random
 import re
 import string
@@ -78,6 +80,10 @@ class Node:
         return f"Node({self.val!r})"
 
 
+class WrongKind(Exception):
+    """The function ran to the end, but what it returned can't be an answer."""
+
+
 def build_list(vals, pos=-1):
     nodes = [ListNode(v) for v in vals]
     for a, b in zip(nodes, nodes[1:]):
@@ -91,7 +97,7 @@ def read_list(head):
     out, seen = [], set()
     while head is not None:
         if id(head) in seen:
-            raise ValueError("the returned list has a cycle in it")
+            raise WrongKind("the list you returned goes round in a circle.")
         seen.add(id(head))
         out.append(head.val)
         head = head.next
@@ -121,7 +127,7 @@ def read_tree(root):
         node = level.popleft()
         n += 1
         if n > 20000:
-            raise ValueError("the returned tree has a cycle in it")
+            raise WrongKind("the tree you returned goes round in a circle.")
         if node is None:
             out.append(None)
             continue
@@ -166,7 +172,7 @@ def read_graph(node):
                 seen[nb.val] = nb
                 todo.append(nb)
             elif seen[nb.val] is not nb:
-                raise ValueError(f"node {nb.val} was copied more than once")
+                raise WrongKind(f"node {nb.val} was copied more than once, or it is still the old node.")
     return [[nb.val for nb in seen[v].neighbors] for v in sorted(seen)]
 
 
@@ -212,10 +218,15 @@ def to_py(args, sig):
     return out
 
 
+LAZY = (collections.abc.Iterator, collections.abc.KeysView, collections.abc.ValuesView, collections.abc.ItemsView, range, bytearray)
+
+
 def plain(v):
-    """Turn tuples, deques, sets… into plain JSON values."""
+    """Turn tuples, deques, sets, dict views, map(…)… into plain JSON values."""
     if isinstance(v, (list, tuple, collections.deque)):
         return [plain(x) for x in v]
+    if isinstance(v, LAZY):
+        return [plain(x) for x in itertools.islice(v, 1_000_000)]
     if isinstance(v, (set, frozenset)):
         return sorted((plain(x) for x in v), key=lambda x: (str(type(x)), x))
     if isinstance(v, dict):
@@ -229,6 +240,19 @@ def plain(v):
     return repr(v)
 
 
+def whole(v, t):
+    """LeetCode doesn't take 28.0 where a whole number is wanted, so neither do we."""
+    if t.rstrip("[]") == "int":
+        todo = [v]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, list):
+                todo.extend(x)
+            elif isinstance(x, float):
+                raise WrongKind(f"{short(x)} is a float, but it has to be a whole number (int). Use // instead of /, or int(…).")
+    return v
+
+
 def from_py(ret, py_args, sig, given=None):
     """What the function returned (or changed in place) -> JSON."""
     t = sig["ret"]
@@ -236,19 +260,28 @@ def from_py(ret, py_args, sig, given=None):
         return plain(py_args[int(t[5:])])
     if t.startswith("prefix@"):
         if not isinstance(ret, int) or isinstance(ret, bool):
-            raise TypeError(f"return k, the number of items to keep (you returned {short(ret)})")
-        return plain(py_args[int(t[7:])][:ret])
+            raise WrongKind(f"return k, the number of items to keep. You returned {short(ret)}.")
+        items = py_args[int(t[7:])]
+        if not 0 <= ret <= len(items):
+            raise WrongKind(f"return k, the number of items to keep. You returned {ret}, but the list has {len(items)}.")
+        return plain(items[:ret])
+    if t in WANTS and ret is not None and not hasattr(ret, WANTS[t][0]):
+        raise WrongKind(f"return {WANTS[t][1]}. You returned {short(ret)}.")
     if t == "list":
-        return plain(read_list(ret)) if ret is None or hasattr(ret, "next") else plain(ret)
+        return plain(read_list(ret))
     if t == "tree":
-        return plain(read_tree(ret)) if ret is None or hasattr(ret, "left") else plain(ret)
+        return plain(read_tree(ret))
     if t == "node":
-        return None if ret is None else plain(getattr(ret, "val", ret))
+        return None if ret is None else plain(ret.val)
     if t == "graph":
         if ret is not None and given and any(ret is g for g in given):
-            raise ValueError("this returns the original node, not a copy of it")
-        return read_graph(ret) if ret is None or hasattr(ret, "neighbors") else plain(ret)
-    return plain(ret)
+            raise WrongKind("this is the original node, not a copy of it.")
+        return read_graph(ret)
+    return whole(plain(ret), t)
+
+
+WANTS = {"list": ("next", "the first node of the list, a ListNode"), "tree": ("left", "the root of the tree, a TreeNode"),
+         "node": ("left", "the node itself, a TreeNode"), "graph": ("neighbors", "the copy of the node, a Node")}
 
 
 # ---------------------------------------------------------------------------
@@ -328,15 +361,24 @@ BROWSER = sys.platform == "emscripten"
 def cache(fn):
     """functools.cache in plain Python. In a browser the built-in one runs out
     of stack after a few hundred nested calls."""
-    memo = {}
+    memo, hits = {}, 0
 
     @functools.wraps(fn)
     def cached(*args, **kw):
+        nonlocal hits
         key = (args, tuple(sorted(kw.items()))) if kw else args
-        if key not in memo:
+        if key in memo:
+            hits += 1
+        else:
             memo[key] = fn(*args, **kw)
         return memo[key]
-    cached.cache_clear = memo.clear
+
+    def clear():
+        nonlocal hits
+        hits = 0
+        memo.clear()
+    cached.cache_clear = clear
+    cached.cache_info = lambda: functools._CacheInfo(hits, len(memo), None, len(memo))
     return cached
 
 
@@ -348,6 +390,12 @@ if BROWSER:
     functools.cache, functools.lru_cache = cache, lru_cache
 
 
+# LeetCode takes every name of these modules. Some would hide a forgotten variable or `self.` (add, index, pos, digits, path…), so we only take the useful ones.
+EXTRA = {operator: "xor and_ or_ mul itemgetter attrgetter", random: "randint randrange choice shuffle", copy: "deepcopy",
+         string: "ascii_lowercase ascii_uppercase ascii_letters", sys: "maxsize", io: "StringIO"}
+MODULES = (collections, heapq, bisect, math, itertools, functools, random, string, re, typing, copy, operator, sys, json, io)
+
+
 def namespace():
     """The names LeetCode makes available without an import."""
     ns = {"__name__": "solution", "__builtins__": builtins}
@@ -355,8 +403,11 @@ def namespace():
         names = getattr(mod, "__all__", None) or [n for n in dir(mod) if not n.startswith("_")]
         for n in names:
             ns[n] = getattr(mod, n)
+    for mod, names in EXTRA.items():
+        for n in names.split():
+            ns[n] = getattr(mod, n)
     ns["pow"] = pow
-    for mod in (collections, heapq, bisect, math, itertools, functools, random, string, re, typing, copy):
+    for mod in MODULES:
         ns[mod.__name__] = mod
     ns.update(ListNode=ListNode, TreeNode=TreeNode, Node=Node)
     return ns
@@ -389,7 +440,7 @@ def entry(ns, sig):
             return getattr(obj, fn)
         names = [n for n in vars(mine) if not n.startswith("_") and callable(getattr(obj, n, None))]
         if len(names) == 1:
-            return getattr(obj, names[0])
+            raise Missing(f"LeetCode calls the method {fn}, but yours is called {names[0]}. Rename it.")
         raise Missing(f"Your Solution class needs a method called {fn}.")
     if callable(ns.get(fn)) and getattr(ns[fn], "__module__", None) == "solution":
         return ns[fn]
@@ -1376,7 +1427,8 @@ def trace_run(code, sig, args, notes=None, view=None, max_steps=600, strict=Fals
             raise
         tr.error = describe(e)
         failed = getattr(tr, "failed", None)
-        step = {"l": tr.error["line"] or 1, "k": "e", "n": f"{tr.error['type']}: {tr.error['msg']}"}
+        odd = isinstance(e, WrongKind)
+        step = {"l": tr.error["line"] or (tr.steps[-1]["l"] if odd and tr.steps else 1), "k": "e", "n": f"{'Wrong kind of answer' if odd else tr.error['type']}: {tr.error['msg']}"}
         if failed:
             step["f"], frame = failed[0], failed[2]
             with contextlib.suppress(Exception):
@@ -1429,6 +1481,12 @@ class Gen:
 
     def up(self, a, b, lo, hi):
         return sorted(self.ints(a, b, lo, hi))
+
+    def pair(self, nums):
+        """[nums, target] with a target that exactly one pair adds up to."""
+        ways = collections.Counter(a + b for a, b in itertools.combinations(nums, 2))
+        ok = [t for t, n in ways.items() if n == 1]
+        return [nums, self.r.choice(ok)] if ok else None
 
     def word(self, a, b, letters="abc"):
         return "".join(self.r.choice(letters) for _ in range(self.r.randint(a, b)))
@@ -1662,7 +1720,7 @@ def attempt(ns, sig, args, want, how):
     return res
 
 
-def check(code, sig, how, ref, ex, edge, gen=None, big=None, runs=200, tell=None):
+def check(code, sig, how, ref, ex, edge, gen=None, big=None, runs=400, tell=None):
     """Judge like LeetCode: examples, awkward inputs, random inputs against our
     own solution (smallest failing one is reported) and one large input."""
     sig = parse_sig(sig) if isinstance(sig, str) else sig
@@ -1711,6 +1769,8 @@ def check(code, sig, how, ref, ex, edge, gen=None, big=None, runs=200, tell=None
         tell({"stage": "big", "label": "a large input", "size": size_of(a), "ref_ms": ref_ms, "random": res["random"], "tests": None})
         r = attempt(ns, sig, a, want, how)
         res["big"] = {"ok": r["ok"], "ms": r["ms"], "ref_ms": ref_ms, "size": size_of(a), **({"err": r["err"]} if "err" in r else {})}
+        if "out" in r and not r["ok"]:
+            res["big"].update(out=short(r["out"], 90), want=short(want, 90))
     res["ok"] = True
     return res
 

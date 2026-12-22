@@ -731,7 +731,7 @@ def _line_edits(s, n, add):
         if any(a < b0 for (_, b0), (a, _) in zip(rows, rows[1:])) or "def" in L[rows[0][0]] and not isinstance(body[0], FUNCS):
             continue                            # two statements on one line
         first = [L[a].strip() for a, _ in rows]
-        if n.lineno - 1 == rows[0][0]:
+        if getattr(n, "pattern", n).lineno - 1 == rows[0][0]:       # a `case` only knows the line of its pattern
             continue                            # if x: return
         pad = len(L[rows[0][0]]) - len(L[rows[0][0]].lstrip())
         for i, st in enumerate(body):

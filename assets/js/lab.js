@@ -94,6 +94,11 @@
       if (/unterminated/.test(m)) return "A quote is missing at the end of a text.";
       return "Python can't read this line. Look for a missing `:` or bracket here or on the line above.";
     }
+    if (t === "WrongKind") return /in a circle/.test(m) ? "Some node still points back to an older one. Set the last `next` (or the child) to `None`." : /more than once/.test(m) ? "Keep a dict from each old node to its copy, and look there before you make a new one." : "";
+    if (t === "ModuleNotFoundError" || t === "ImportError") return "LeetCode has Python's standard library, `sortedcontainers` and `numpy`, and so does this page. Check the spelling.";
+    if (t === "NameError" && /'(true|false|null)'/.test(m)) return "Python writes `True`, `False` and `None`.";
+    if (t === "NameError" && /'Sorted(List|Dict|Set)'/.test(m)) return "Import it first: `from sortedcontainers import SortedList`.";
+    if (t === "EOFError" || (t === "OSError" && /I\/O/.test(m))) return "Nobody can type anything here. The input comes in as the arguments of your function, so you don't need `input()`.";
     if (t === "NameError") return /cannot access free|free variable/.test(m) ? "This name gets its value later in the outer function. Set it before you call this one." : "This name doesn't exist here. Check the spelling, and that it gets a value before you use it. Methods of the class need `self.` in front.";
     if (t === "UnboundLocalError") return "You change this name inside the function, so Python treats it as a new local one. In a nested function, add `nonlocal name` (or keep the value in a list or as `self.name`).";
     if (t === "IndexError") return /pop from/.test(m) ? "You take something out of an empty list. Check `if stack:` first." : grid ? "You read a cell outside the grid. Check that the row and the column are inside BEFORE you look at the cell." : "You read past the end. Check where the loop stops and what happens with an empty input.";
@@ -114,7 +119,7 @@
     if (t === "MemoryError") return "The program ran out of memory. Something keeps growing.";
     return "";
   }
-  const errorHTML = (e, p) => `<div class="lab-err"><b>${esc(e.type)}</b>${e.line ? ` on line ${e.line}` : ""}: ${esc(e.msg)}${errorHelp(e, p) ? `<small>${md(errorHelp(e, p))}</small>` : ""}</div>`;
+  const errorHTML = (e, p) => e.type === "Missing" ? `<div class="lab-note">${esc(e.msg)}</div>` : `<div class="lab-err"><b>${e.type === "WrongKind" ? "Wrong kind of answer" : esc(e.type)}</b>${e.line ? ` on line ${e.line}` : ""}: ${esc(e.msg)}${errorHelp(e, p) ? `<small>${md(errorHelp(e, p))}</small>` : ""}</div>`;
 
   /* ---------------- code editor ---------------- */
   function editor(host, o) {
@@ -299,12 +304,12 @@
     if (r.load) return `<div class="lab-verdict bad">Your code doesn't run yet.</div>${errorHTML(r.load, p)}`;
     const chips = r.tests && r.tests.length ? `<div class="tc-row">${r.tests.map((t) => `<span class="tc ${t.ok ? "ok" : "bad"}" title="${esc(argsText(p, t.args, 300))}">${t.ok ? "✓" : "✗"} ${esc(t.label)}</span>`).join("")}${r.random ? `<span class="tc ok">✓ ${r.random} random inputs</span>` : ""}</div>` : "";
     if (!r.ok) {
-      const f = r.fail, none = "out" in f && f.out === null && f.want !== null;
-      const what = f.timeout ? "Endless loop?" : f.err ? "Your code crashed" : "Wrong answer";
+      const f = r.fail, none = "out" in f && f.out === null && f.want !== null, hint = "out" in f && !none && window.PYDSA_CHECK ? window.PYDSA_CHECK.diffHint(p, f.want, f.out, f.args) : "";
+      const what = f.timeout ? "Endless loop?" : f.err ? (f.err.type === "WrongKind" ? "Wrong kind of answer" : "Your code crashed") : "Wrong answer";
       return `<div class="lab-verdict bad">✗ ${what} on ${/^Example|^a |^random/.test(f.label) ? esc(f.label.replace(/^random/, "a random")) : `“${esc(f.label)}”`}</div>
         <dl class="ex-io"><dt>input</dt><dd><code>${esc(argsText(p, f.args, 420))}</code></dd><dt>expected</dt><dd><code>${esc(resultText(p, f.want, f.args, 300))}</code></dd>
         ${"out" in f ? `<dt class="b">yours</dt><dd class="b"><code>${esc(resultText(p, f.out, f.args, 300))}</code></dd>` : ""}</dl>
-        ${f.timeout ? `<div class="lab-err">Still running after ${f.seconds} seconds, so I stopped it.<small>Check that every round of your loop moves a pointer or makes the problem smaller.</small></div>` : f.err ? errorHTML(f.err, p) : none ? `<div class="lab-note">Your function returned <code>None</code>. Is a <code>return</code> missing on this path?</div>` : ""}
+        ${f.timeout ? `<div class="lab-err">Still running after ${f.seconds} seconds, so I stopped it.<small>Check that every round of your loop moves a pointer or makes the problem smaller.</small></div>` : f.err ? errorHTML(f.err, p) : none ? `<div class="lab-note">Your function returned <code>None</code>. Is a <code>return</code> missing on this path?</div>` : hint ? `<div class="lab-note">${md(hint)}</div>` : ""}
         ${f.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(f.print, 1500))}</pre></div>` : ""}
         ${f.timeout ? "" : `<div class="lab-actions"><button class="btn small" data-seefail>▶ Step through this input</button></div>`}${chips}`;
     }
@@ -315,8 +320,9 @@
       else if (b.timeout) extra = `<b>But it's too slow.</b> It didn't finish ${esc(b.size)} in ${b.seconds} seconds. Our solution needs ${ms(b.ref_ms)}. LeetCode would say “Time Limit Exceeded”.`;
       else if (r.speed === "slow") extra = `<b>But it's slow.</b> ${esc(b.size)}: ${ms(b.ms)}, our solution ${ms(b.ref_ms)}. LeetCode may say “Time Limit Exceeded”.`;
       else if (r.speed === "deep") extra = `On a large input (${esc(b.size)}) the recursion goes deeper than Python's normal limit of 1000 calls. LeetCode allows more, so it can still pass there. In an interview, say so and offer a loop or your own stack.`;
-      else extra = `<b>But a large input fails</b> (${esc(b.size)})${b.err ? ": " + esc(b.err.type + ": " + b.err.msg) : ""}.`;
+      else extra = `The small tests pass, but with ${esc(b.size)} ${b.err ? `your code stops: <b>${esc(b.err.type)}</b>${b.err.line ? ` on line ${b.err.line}` : ""}: ${esc(b.err.msg)}` : `you return <code>${esc(b.out)}</code> instead of <code>${esc(b.want)}</code>`}. What changes when there is a lot of input, or when the numbers get big?`;
     }
+    if (b && r.speed === "wrong") return `<div class="lab-verdict bad">✗ ${b.err ? "Your code crashed" : "Wrong answer"} on a large input</div><p class="lab-explain">${extra}</p>${chips}`;
     const good = !b || r.speed === "fine" || r.speed === "deep";
     return `<div class="lab-verdict ${good ? "ok" : "mid"}">${good ? "✓ Accepted" : "✓ Right answers"}: ${r.tests.length} tests${r.random ? ` and ${r.random} random inputs` : ""} passed</div>${extra ? `<p class="lab-explain">${extra}</p>` : ""}${chips}`;
   }
@@ -377,7 +383,7 @@
         if (kind === "run") {
           busy("Running…");
           PY.ask({ kind: "run", code: ed.get(), sig: p.sig, args, ref: p.sols[0].code, how: p.cmp }, { ms: 8000 }).then((r) => {
-            if (r.load || r.err) { const e = r.load || r.err; out.innerHTML = (r.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(r.print, 3000))}</pre></div>` : "") + (e.type === "Missing" ? `<div class="lab-note">${esc(e.msg)}</div>` : errorHTML(e, p)); ed.mark(e.line); return; }
+            if (r.load || r.err) { const e = r.load || r.err; out.innerHTML = (r.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(r.print, 3000))}</pre></div>` : "") + errorHTML(e, p); ed.mark(e.line); return; }
             out.innerHTML = `<dl class="ex-io"><dt class="${r.ok ? "o" : "b"}">yours</dt><dd class="${r.ok ? "o" : "b"}"><code>${esc(resultText(p, r.out, args, 400))}</code> ${r.ok ? "✓" : "✗"}</dd>${r.ok ? "" : `<dt>expected</dt><dd><code>${esc(resultText(p, r.want, args, 400))}</code></dd>`}</dl>
               ${r.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(r.print, 3000))}</pre></div>` : ""}
               <p class="lab-explain">${r.ok ? "Matches. Press <b>Check answer</b> to test it on many more inputs." : "Not the same. <b>Visualize my code</b> shows where it goes wrong."}</p>`;
@@ -387,7 +393,7 @@
         // check
         busy("Checking…");
         const code = ed.get();
-        runCheck(p, code, (t) => { const b = spinText(); if (b) b.textContent = t.stage === "tests" ? `Testing: ${t.label}…` : t.stage === "random" ? `Random inputs: ${t.done}/${t.of}…` : `Large input (${t.size})…`; }).then((r) => {
+        runCheck(p, code, (t) => { const b = spinText(); if (b) b.textContent = t.stage === "tests" ? `Testing: ${t.label}…` : t.stage === "random" ? `Random inputs: ${t.done}/${t.of}…` : t.stage === "package" ? `Loading ${t.label}…` : `Large input (${t.size})…`; }).then((r) => {
           last = r; out.innerHTML = verdictHTML(p, r);
           if (r.load) ed.mark(r.load.line); else if (r.fail && r.fail.err) ed.mark(r.fail.err.line);
           if (r.ok && (r.speed === "fine" || r.speed === "deep" || !r.big)) { if (o.onSolved) o.onSolved(code); }
