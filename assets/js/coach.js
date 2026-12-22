@@ -25,6 +25,7 @@
   /* learner level: changes the tone, the depth and the quick actions */
   const LEVELS = [["beginner", "Beginner"], ["intermediate", "Intermediate"], ["expert", "Expert"]];
   let level = LS.get("pydsa.coach.level", "");
+  let root = null, cur = null, room = null, busy = false, streaming = false, rec = null, recTimer = null, starting = false, stale = false;
   const lvl = () => (LEVELS.some((x) => x[0] === level) ? level : "intermediate");
 
   /* =====================================================================
@@ -49,21 +50,51 @@
     const t = db.transaction(STORE, mode), s = t.objectStore(STORE);
     const r = fn(s);
     t.oncomplete = () => res(r && "result" in r ? r.result : undefined);
-    t.onerror = () => rej(t.error);
+    t.onerror = t.onabort = () => rej(t.error || new Error("not saved"));
   }));
   const newRoom = (id) => ({ id, msgs: [], mode: "coach", hint: 0, iv: 0, updated: Date.now() });
   async function loadRoom(id) {
-    try { const r = await tx("readonly", (s) => s.get(id)); if (r) return r; }
-    catch (e) { const raw = LS.get("pydsa.coach.room." + id, null); if (raw) try { return JSON.parse(raw); } catch (x) { /* corrupt */ } }
-    return newRoom(id);
+    let r = null, spare = null;
+    try { r = await tx("readonly", (s) => s.get(id)); } catch (e) { /* no database: there may be a copy in localStorage */ }
+    try { spare = JSON.parse(LS.get("pydsa.coach.room." + id, "null")); } catch (e) { /* damaged */ }
+    if (spare && Array.isArray(spare.msgs) && !(r && r.updated >= spare.updated)) r = spare;
+    const rm = r && Array.isArray(r.msgs) ? r : newRoom(id);
+    known.set(rm, r === spare ? new Set() : ats(rm));
+    return rm;
+  }
+  // Another tab may write in the same chat. `known`: the messages that this tab and the database had in common last time.
+  // One that is missing on one side was deleted there, all others are new.
+  const known = new WeakMap(), gone = new WeakSet(), ats = (r) => new Set((r ? r.msgs : []).map((m) => m.at));
+  function mergeRoom(room, stored) {
+    const was = known.get(room), here = ats(room), there = ats(stored);
+    if (!was) return false;
+    const add = stored ? stored.msgs.filter((m) => !here.has(m.at) && !was.has(m.at)) : [], keep = room.msgs.filter((m) => m.work || there.has(m.at) || !was.has(m.at));
+    if (!add.length && keep.length === room.msgs.length) return false;
+    room.msgs = add.length ? keep.concat(add).sort((a, b) => a.at - b.at) : keep;
+    return true;
   }
   async function saveRoom(room) {
+    if (gone.has(room)) return;   // the chat was cleared while an answer was on its way
     room.updated = Date.now();
-    const plain = JSON.parse(JSON.stringify({ ...room, msgs: room.msgs.filter((m) => !m.work) }));
-    try { await tx("readwrite", (s) => s.put(plain)); }
-    catch (e) { LS.set("pydsa.coach.room." + room.id, JSON.stringify(plain)); }
+    let news = false, plain = null;
+    const pack = () => { plain = JSON.parse(JSON.stringify({ ...room, msgs: room.msgs.filter((m) => !m.work) })); return plain; };
+    try {
+      await tx("readwrite", (s) => { s.get(room.id).onsuccess = (e) => { news = mergeRoom(room, e.target.result); s.put(pack()); }; });
+      known.set(room, ats(plain)); LS.del("pydsa.coach.room." + room.id);
+    } catch (e) { LS.set("pydsa.coach.room." + room.id, JSON.stringify(pack())); }
+    if (gone.has(room)) return;
     setCount(room.id, room.msgs.filter((m) => m.r === "user").length);
+    if (news) repaint(room);
   }
+  // the learner comes back to this tab: show what was written in another one
+  async function syncRoom() {
+    const rm = room; if (!rm || !root || root.hidden || busy || streaming || !known.has(rm)) return;
+    const stored = await tx("readonly", (s) => s.get(rm.id)).catch(() => rm);
+    if (rm !== room || busy || streaming) return;
+    if (!stored && known.get(rm).size) { gone.add(rm); return emptyRoom(rm.id); }   // cleared in the other tab
+    if (mergeRoom(rm, stored)) { known.set(rm, ats(stored)); repaint(rm); }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) syncRoom(); });
   async function deleteRoom(id) {
     try { await tx("readwrite", (s) => s.delete(id)); } catch (e) { /* ignore */ }
     LS.del("pydsa.coach.room." + id);
@@ -71,23 +102,30 @@
   }
   async function allRooms() { try { return (await tx("readonly", (s) => s.getAll())) || []; } catch (e) { return []; } }
   // synchronous badge counts so the problem list can render them instantly
-  const counts = (() => { try { return JSON.parse(LS.get("pydsa.coach.counts", "{}")) || {}; } catch (e) { return {}; } })();
+  const { shared } = window.PYDSA_STORE;
+  const each = (d, ok) => Object.fromEntries(Object.entries(d).filter(([id]) => /^[a-z]+\d+$/.test(id)).map(([id, v]) => [id, ok(v)]).filter(([, v]) => v));
+  const counts = {}, savedCounts = shared("pydsa.coach.counts", counts, (d) => each(d, (v) => (v > 0 ? Math.round(v) : 0)), () => { (APP().ALL || []).forEach((p) => paintCount(p.id)); syncRoom(); });
   function setCount(id, n) {
     if (n) counts[id] = n; else delete counts[id];
-    LS.set("pydsa.coach.counts", JSON.stringify(counts));
+    savedCounts.save();
+    paintCount(id);
+  }
+  function paintCount(id) {
+    const n = counts[id] || 0;
     document.querySelectorAll(`[data-coach="${CSS.escape(id)}"]`).forEach((b) => {
       b.classList.toggle("has", !!n);
       const c = b.querySelector(".cc"); if (c) c.textContent = n ? String(n) : "";
     });
   }
   /* ---------------- days on which a problem was solved (for spaced review) ---------------- */
-  const solves = (() => { try { return JSON.parse(LS.get("pydsa.coach.solves", "{}")) || {}; } catch (e) { return {}; } })();
+  const cleanSolves = (d) => each(d, (t) => { const a = (Array.isArray(t) ? t : []).filter((x) => typeof x === "number" && x > 1e12 && x < 1e14).sort((x, y) => x - y).slice(-8); return a.length ? a : null; });
+  const solves = {}, savedSolves = shared("pydsa.coach.solves", solves, cleanSolves, () => APP().refresh && APP().refresh());
   const dayOf = (t) => { const d = new Date(t); return Math.round(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).getTime() / 864e5); };
   function addSolve(id, at = Date.now()) {
     const t = solves[id] || [];
     if (t.some((x) => dayOf(x) === dayOf(at))) return;
     solves[id] = t.concat(at).sort((a, b) => a - b).slice(-8);
-    LS.set("pydsa.coach.solves", JSON.stringify(solves));
+    savedSolves.save();
   }
 
   /* =====================================================================
@@ -130,6 +168,7 @@
     const d = dataOf(p), locked = practiceLocked(p), L = [];
     L.push(`You are an expert coding-interview coach inside a study app for data structures and algorithms in Python. The learner is practising "${label(p)}" (LeetCode, ${p.diff}, topic: ${p.topic}). They may be speaking (voice transcript), so ignore filler words and small transcription errors.`);
     L.push(`TASK: ${p.task}`);
+    if (p.limits) L.push(`LIMITS ON LEETCODE: ${p.limits.join("; ")}. What they mean: ${p.means}`);
     L.push(`FUNCTION TO WRITE:\n${p.starter.trim()}`);
     L.push(`EXAMPLES:\n${d.ex.slice(0, 2).map((e) => io(p, e).join("  →  ") + (e.why ? `  (${e.why})` : "")).join("\n")}`);
     if (patTitles(p).length) L.push(`PATTERN(S): ${patTitles(p).join("; ")}`);
@@ -174,6 +213,7 @@
     follow: "Ask one harder follow-up question for this problem (changed rules, huge input, a stream, less memory). Ask only the question; wait for their answer.",
     tradeoffs: "List the trade-offs worth saying out loud for this problem: other approaches, time against memory, simple against fast. Give them as short first-person lines.",
     edges: "List the awkward inputs worth testing for this problem as bullets, and say what the right answer is for each.",
+    limits: "Say how big the input can be on LeetCode and what that means for the speed the solution needs, using the LIMITS given. Don't name the algorithm.",
     approach: "Review the learner's approach.",
     "iv-start": "Begin the mock interview now: briefly present the problem as an interviewer would, with one example, then ask if they have clarifying questions.",
     "iv-score": "The learner is done. Give the rubric scores now (1-5 each, one line of evidence each) and the top 2 improvements.",
@@ -423,10 +463,16 @@
     return `**Your numbers:** ${L.join(" · ")}${bar}`;
   }
 
+  /* ---- "how big can the input be?" ---- */
+  const SIZE = /\bhow (big|large|long|small)\b|\bhow many (numbers|items|elements|nodes|characters|values|letters|words|lists)\b|\bconstraints?\b|\blimits?\b|\b(input|list|array|string|tree|maximum|max) (size|length)\b|\bsize of (the|n)\b|\brange of\b/i;
+  const limitsLine = (p) => `${p.limits.join("; ")}.`;
+  const offlineLimits = (p) => `**Limits on LeetCode:** ${limitsLine(p)}\n\n**What they tell you:** ${p.means}\n\nIn an interview nobody shows you these numbers. Ask: “How big can the input be?” The answer tells you how fast your code must be.`;
+
   /* ---- mock interview ---- */
   // answer the clarifying questions they asked, and name the ones they forgot
   function answerAsked(p, text) {
     const all = asks(p), hit = all.filter((x) => CK.overlap(text, x.q) >= 1), rest = all.filter((x) => !hit.includes(x));
+    if (p.limits && SIZE.test(text)) hit.push({ q: "How big can the input be?", a: limitsLine(p) });
     const line = (x) => `- *${x.q}* ${x.a}`;
     const L = [];
     if (hit.length) L.push(`Good question${hit.length > 1 ? "s" : ""}.\n${hit.map(line).join("\n")}`);
@@ -455,6 +501,7 @@
     ["solution", new RegExp(CAN + "(show|give|tell|see) (me )?(the |a )?(full |whole )?(solution|answer)\\b.{0,12}$", "i"), "coach talk"],
     ["quiz", /^quiz\b/i, "coach talk"],
     ["bug", /^(spot|find) (the|a) bug\b/i, "coach"],
+    ["limits", new RegExp("^(what('?s| is| are)? |show me |tell me |give me |and )?(the )?(input )?(constraints?|limits?|input sizes?)( here| again| of (the|this) (input|problem))?$|^how (big|large|long) (can|is|are|could|does|will)\\b.{0,40}$|^(what|which) (speed|time complexity|big.?o) (do i|do we|should i|is) (need|aim|have|enough|expected|required)\\b", "i"), "coach talk"],
     ["edges", /^(what |which |any |give me |show me )?(are )?(the |some )?(edge|corner|test|awkward) (cases?|inputs?)\b/i, "coach"],
     ["perf", /^(how (fast|slow|good)|what('?s| is) the (time|speed|complexity|cost|big.?o)|speed|time complexity)\b.{0,24}\b(my|this) (code|solution|answer|approach)/i, "coach"],
     ["alt", /\banother (way|solution|approach)\b.{0,14}$/i, "coach"],
@@ -477,6 +524,7 @@
       const [a, b] = d.ex[0] ? io(p, d.ex[0]) : ["", ""];
       return `**Interviewer:** Here's the problem. ${p.task}${a ? `\n\nFor example: \`${a}\` → \`${b}\`.` : ""}\n\nTake a moment. What questions do you have before you start?`;
     }
+    if (room.iv > 1 && p.limits && text.length < 90 && /\?\s*$/.test(text) && SIZE.test(text)) return `**Interviewer:** ${limitsLine(p)} Now go on where you were.`;
     if (room.iv === 1) { room.iv = 2; return `**Interviewer:** ${answerAsked(p, text)}\n\nNow tell me your approach before you write any code.`; }
     if (room.iv === 2 && LOST.test(text)) return `**Interviewer:** That's fine. Say the simplest way that works first, even if it's slow. Then we'll make it faster.\n\n**To think about:** ${firstQ(p)}`;
     if (room.iv === 2) { room.iv = 3; return `${offlineApproach(p, text)}\n\n**Interviewer:** OK, go ahead and write it, here or in the **Try it** tab. Then press **Check my code**.`; }
@@ -501,6 +549,7 @@
       L.push(`**What you give back:** ${BACK[m[2]] || TYPE[m[2]] || m[2]}.`);
     } else L.push("**What you write:** a class. LeetCode makes one object and then calls its methods, one after the other.");
     if (e) { const [a, b] = io(p, e, 320); L.push(`**Example 1:** \`${a}\` → \`${b}\`${e.why ? `\n${e.why.replace(/^./, (c) => (/^[a-z] /.test(e.why) ? c : c.toUpperCase()))}.` : ""}`); }
+    if (p.limits) L.push(`**How big it gets on LeetCode:** ${limitsLine(p)} ${p.means}`);
     L.push("**How to start:**\n1. Cover the answer and solve Example 1 by hand, slowly.\n2. Notice what you look at, and what you have to remember.\n3. Say it in one sentence. That sentence is nearly your code.\n4. Stuck? **▶ Visualize** plays the solution step by step.");
     if (p.note) L.push(`**Good to know:** ${p.note}`);
     return L.join("\n\n");
@@ -760,6 +809,7 @@
   }
   function offlineReplyCore(p, room, text, intent, m) {
     if (intent === "explain") return offlineExplain(p);
+    if (intent === "limits") return offlineLimits(p);
     if (intent === "term" || (room.mode !== "interviewer" && !intent && isTermQ(text))) return offlineTerm(p, text);
     if (intent === "perf") return offlinePerf(p, m || lastCheckMsg(room));
     if (intent === "alt") return offlineAlt(p, room);
@@ -819,7 +869,7 @@
   function mdToHTML(src) {
     const blocks = [];
     const keep = (code, lang) => { blocks.push({ code: code.replace(/\n+$/, ""), eg: lang === "eg", spoiler: lang === "spoiler", diff: lang === "diff" }); return `\u0000${blocks.length - 1}\u0000`; };
-    let s = String(src || "")
+    let s = String(src || "").replace(/\u0000/g, "")
       // fenced blocks need a newline after the opening fence (an unclosed one runs to the end while streaming)
       .replace(/```[ \t]*(\w+)?[ \t]*\n([\s\S]*?)(?:\n?[ \t]*```|$)/g, (m, lang, code) => "\n" + keep(code, lang) + "\n")
       // one-line fences: ```python x = 1 ```
@@ -863,7 +913,7 @@
   /* =====================================================================
      UI
      ===================================================================== */
-  let root = null, cur = null, room = null, busy = false, rec = null, recTimer = null, speakOn = LS.get("pydsa.coach.speak", "0") === "1", autoSend = LS.get("pydsa.coach.autosend", "0") === "1";
+  let speakOn = LS.get("pydsa.coach.speak", "0") === "1", autoSend = LS.get("pydsa.coach.autosend", "0") === "1";
   let offlineChosen = false, askedDownload = false;
 
   const ICON = {
@@ -1033,6 +1083,8 @@
     $(".coach-chips", root).innerHTML = chipsFor(room.mode).map(([k, t]) => `<button type="button" class="cchip${k === "check" ? " main" : ""}" data-chip="${k}">${t}</button>`).join("");
     const sel = $("[data-c=level]", root); if (sel) sel.value = lvl();
   }
+  // "LeetCode 15" in an answer is a link
+  const bodyHTML = (t) => { const h = mdToHTML(t); return APP().lcLinks ? APP().lcLinks(h) : h; };
   function msgHTML(m, i) {
     if (m.r === "check") return `<div class="cm cm-check ${passed(m.check) ? "ok" : m.check && m.check.ok ? "mid" : "bad"}" data-i="${i}">${checkCardHTML(m)}</div>`;
     const who = m.r === "user" ? "You" : m.offline ? "Offline coach" : m.r === "assistant" ? "Coach" : "";
@@ -1043,7 +1095,7 @@
       const cls = on ? " on" : q ? (q[2] === q[1] ? " right" : q[2] === m.answered ? " wrong" : "") : "";
       return `<button type="button" class="btn small${cls}" data-act="${esc(k)}"${(/^level:/.test(k) && level) || q ? " disabled" : ""}>${esc(t)}</button>`;
     }).join("")}</div>` : "";
-    return `<div class="cm cm-${m.r}${m.offline ? " off" : ""}" data-i="${i}"><div class="cm-who">${who}${m.via === "voice" ? ` <span class="cm-via" title="Spoken${m.voice ? `: ${m.voice.words} words in ${m.voice.sec} s` : ""}">🎙${m.voice ? ` ${Math.floor(m.voice.sec / 60)}:${String(m.voice.sec % 60).padStart(2, "0")} · ${m.voice.wpm} wpm` : ""}</span>` : ""}</div><div class="cm-body">${mdToHTML(m.t)}</div>${pic}${acts}</div>`;
+    return `<div class="cm cm-${m.r}${m.offline ? " off" : ""}" data-i="${i}"><div class="cm-who">${who}${m.via === "voice" ? ` <span class="cm-via" title="Spoken${m.voice ? `: ${m.voice.words} words in ${m.voice.sec} s` : ""}">🎙${m.voice ? ` ${Math.floor(m.voice.sec / 60)}:${String(m.voice.sec % 60).padStart(2, "0")} · ${m.voice.wpm} wpm` : ""}</span>` : ""}</div><div class="cm-body">${m.r === "user" ? mdToHTML(m.t) : bodyHTML(m.t)}</div>${pic}${acts}</div>`;
   }
   const inlineMD = (x) => mdToHTML(x).replace(/^<p>|<\/p>$/g, "");
   const msText = (x) => (x == null ? "–" : x >= 1000 ? (x / 1000).toFixed(1) + " s" : x >= 10 ? Math.round(x) + " ms" : x >= 0.1 ? x.toFixed(1) + " ms" : x.toFixed(2) + " ms");
@@ -1067,14 +1119,14 @@
     if (f) {
       rows.push(`<dl class="ex-io"><dt>input</dt><dd><code>${esc(LAB.argsText(p, f.args, 420))}</code></dd><dt>expected</dt><dd><code>${esc(LAB.resultText(p, f.want, f.args, 300))}</code></dd>${"out" in f ? `<dt class="b">yours</dt><dd class="b"><code>${esc(LAB.resultText(p, f.out, f.args, 300))}</code></dd>` : ""}</dl>`);
       if (f.timeout) rows.push(`Still running after ${f.seconds} seconds, so I stopped it.`);
-      else if (f.err) rows.push(LAB.errorHTML(f.err, p));
+      else if (f.err) rows.push(LAB.errorHTML(f.err, p, true));
       else if (f.out === null && f.want !== null) rows.push("Your function returned <code>None</code>. Is a <code>return</code> missing on this path?");
       else { const h = CK.diffHint(p, f.want, f.out, f.args); if (h) rows.push(`<div class="cc-vdiff">${inlineMD(h)}</div>`); }
       if (f.print) rows.push(`<details><summary>What your code printed</summary><pre tabindex="0">${esc(LAB.cut(f.print, 1500))}</pre></details>`);
     }
     const b = c.big;
     if (b && c.speed === "fine") rows.push(`<span class="muted">Large input (${esc(b.size)}): ${msText(b.ms)}, our solution ${msText(b.ref_ms)}.</span>`);
-    else if (b && c.speed === "slow") rows.push(`Large input (${esc(b.size)}): ${b.timeout ? `not finished after ${b.seconds} seconds` : msText(b.ms)}. Our solution needs ${msText(b.ref_ms)}. LeetCode may say “Time Limit Exceeded”.`);
+    else if (b && c.speed === "slow") rows.push(`Large input (${esc(b.size)}): ${b.timeout ? `not finished after ${b.seconds} seconds` : msText(b.ms)}. Our solution needs ${msText(b.ref_ms)}. ${LAB.slowThere(p)}`);
     else if (b && c.speed === "deep") rows.push(`<span class="muted">Large input (${esc(b.size)}): the recursion goes deeper than Python's normal limit of 1000 calls. LeetCode allows more.</span>`);
     else if (b && c.speed === "wrong") rows.push(`Large input (${esc(b.size)})${b.err ? `: ${esc(b.err.type)}: ${esc(b.err.msg)}` : ` gives a wrong answer${b.want ? `: <code>${esc(b.out)}</code> instead of <code>${esc(b.want)}</code>` : ""}`}.`);
     if (m.grow) rows.push(growHTML(m.grow));
@@ -1090,6 +1142,12 @@
     log.innerHTML = room.msgs.map(msgHTML).join("");
     log.scrollTop = log.scrollHeight;
   }
+  // the list of messages changed behind our back: draw it again, but never while an answer is being written
+  function repaint(rm) {
+    if (rm !== room || !root || root.hidden) return;
+    stale = busy || streaming;
+    if (!stale) renderLog();
+  }
   // rm: the room the answer belongs to (the learner may have opened another one meanwhile)
   function addMsg(m, persist = true, rm = room) {
     m.at = m.at || Date.now();
@@ -1104,7 +1162,7 @@
     return log.lastElementChild;
   }
   function updateMsgEl(el, m) {
-    const b = el.querySelector(".cm-body"); if (b) b.innerHTML = mdToHTML(m.t) || '<span class="typing"><i></i><i></i><i></i></span>';
+    const b = el.querySelector(".cm-body"); if (b) b.innerHTML = bodyHTML(m.t) || '<span class="typing"><i></i><i></i><i></i></span>';
     const log = $(".coach-log", root);
     if (log.scrollHeight - log.scrollTop - log.clientHeight < 160) log.scrollTop = log.scrollHeight;
   }
@@ -1352,7 +1410,6 @@
     addMsg({ r: "assistant", t, offline: true, ...(ctx.pic != null ? { pic: ctx.pic } : {}) }, true, rm);
     speak(t);
   }
-  let streaming = false;
   async function aiReply(p, rm, intent, ctx = {}) {
     const msgs = buildMessages(p, rm, intent, ctx.extra); // before the empty reply bubble exists
     const m = { r: "assistant", t: "", ...(ctx.pic != null ? { pic: ctx.pic } : {}) };
@@ -1374,8 +1431,9 @@
       streaming = false;
       cancelAnimationFrame(raf);
       updateMsgEl(el, m);
+      setBusy(busy);
       saveRoom(rm);
-      speak(m.t);
+      if (!gone.has(rm)) speak(m.t);
     }
   }
   // Hints first: if the model writes (nearly) the whole solution without being
@@ -1401,6 +1459,8 @@
 
   function setBusy(on) {
     const s = $(".coach-send", root);
+    $(".coach-log", root).setAttribute("aria-busy", String(streaming)); // screen readers wait for the whole answer
+    if (stale && room) repaint(room);
     if (streaming) { s.innerHTML = ICON.stop; s.setAttribute("aria-label", "Stop generating"); s.classList.add("stop"); s.type = "button"; s.dataset.c = "stop"; }
     else { s.innerHTML = ICON.send; s.setAttribute("aria-label", "Send"); s.classList.remove("stop"); s.type = "submit"; delete s.dataset.c; }
     s.disabled = on && !streaming;
@@ -1416,7 +1476,12 @@
   /* ---------------- voice input ---------------- */
   async function micToggle() {
     if (rec) return stopRec();
+    if (starting) return;   // the browser is still asking for permission
     if (!(window.MediaRecorder && navigator.mediaDevices)) return toast("This browser can't record audio.");
+    starting = true;
+    try { await startRec(cur); } finally { starting = false; }
+  }
+  async function startRec(p) {
     const A = AI().asr, m = A.chosen();
     if (A.loadedId !== m.id) {
       if (!(await A.isCached(m))) { const ok = await voiceDialog(); if (!ok) return; }
@@ -1425,8 +1490,11 @@
         try { await A.load(m); } catch (e) { micState(""); return toast("Couldn't load the speech model: " + e.message); }
       }
     }
+    if (cur !== p || root.hidden) return micState("");   // the chat was closed meanwhile
     try {
-      rec = await AI().record({ onAuto: () => stopRec() });
+      const r = await AI().record({ onAuto: () => stopRec() });
+      if (cur !== p || root.hidden) { r.cancel(); return micState(""); }
+      rec = r;
     } catch (e) {
       micState("");
       return toast(/denied|NotAllowed|Permission/i.test(e.name + e.message) ? "Microphone blocked. Allow it from the address bar's site settings." : "Couldn't start the microphone: " + e.message);
@@ -1710,10 +1778,15 @@
   }
   async function clearRoom() {
     if (!(await confirmDialog("Clear this chat?", `Delete every message in the ${cur.title} room. This can't be undone.`, "Clear chat", "Keep it"))) return;
+    gone.add(room);
+    if (streaming) (ENGINE() || AI().llm).stop();
     await deleteRoom(cur.id);
-    room = newRoom(cur.id);
-    renderModes(); renderChips(); renderLog(); welcome(); tickClock();
+    emptyRoom(cur.id);
     refreshProfile().catch(() => { /* next time */ });
+  }
+  function emptyRoom(id) {
+    room = newRoom(id); known.set(room, new Set());
+    renderModes(); renderChips(); renderLog(); welcome(); tickClock();
   }
   const tryBox = (id) => document.querySelector(`.ptab-panel[data-panel="try"][data-pid="${CSS.escape(id)}"] textarea`);
   async function putInTry(code) {
@@ -1728,6 +1801,7 @@
   }
   const autosize = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px"; };
 
+  function menuShow(on) { $(".coach-menu", root).hidden = !on; $('.coach-head [data-c="menu"]', root).setAttribute("aria-expanded", String(on)); }
   function wire() {
     const form = $(".coach-form", root), ta = $("#coach-input", root);
     form.addEventListener("submit", (e) => {
@@ -1747,15 +1821,15 @@
       if ((e.ctrlKey || e.metaKey) && (e.key === "m" || e.key === "M")) { e.preventDefault(); micToggle(); return; }
       if (e.key === "Escape") {
         if (rec) { cancelRec(); return; }
-        const menu = $(".coach-menu", root); if (!menu.hidden) { menu.hidden = true; return; }
+        if (!$(".coach-menu", root).hidden) { menuShow(false); $('.coach-head [data-c="menu"]', root).focus(); return; }
         close();
       }
       // arrow keys move between mode radios
-      const mb = e.target.closest && e.target.closest("[data-mode]");
-      if (mb && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
-        const all = [...root.querySelectorAll("[data-mode]")], i = all.indexOf(mb), j = (i + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length;
-        e.preventDefault(); setMode(all[j].dataset.mode); all[j].focus();
-      }
+      const at = (sel) => { const all = [...root.querySelectorAll(sel)], i = all.indexOf(e.target.closest(sel)), d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; return i < 0 ? null : e.key === "Home" ? all[0] : e.key === "End" ? all[all.length - 1] : d ? all[(i + d + all.length) % all.length] : null; };
+      const mb = at("[data-mode]"), mi = at(".coach-menu [role=menuitem]");
+      if (mb) { e.preventDefault(); setMode(mb.dataset.mode); mb.focus(); }
+      if (mi) { e.preventDefault(); mi.focus(); }
+      if (e.key === "Tab" && e.target.closest(".coach-menu")) menuShow(false);
     });
     // hold-to-talk: press and hold the mic for > 350 ms, release to stop
     const mic = $(".coach-mic", root);
@@ -1777,8 +1851,9 @@
 
     root.addEventListener("click", async (e) => {
       const c = e.target.closest("[data-c]"), menu = $(".coach-menu", root);
+      if (e.target.closest('a[href^="#"]') && window.innerWidth < 1180) close();   // the page is behind the chat
       if (!room && !(c && c.dataset.c === "close")) return;   // still opening
-      if (!e.target.closest('[data-c="menu"]') && !e.target.closest(".coach-menu")) menu.hidden = true;
+      if (!e.target.closest('[data-c="menu"]') && !e.target.closest(".coach-menu")) menuShow(false);
       const mode = e.target.closest("[data-mode]");
       if (mode) return setMode(mode.dataset.mode);
       const chip = e.target.closest("[data-chip]");
@@ -1850,8 +1925,8 @@
       const k = c.dataset.c;
       if (k === "close") return close();
       if (k === "mic") return; // handled by its own pointer/click listeners
-      if (k === "menu") { menu.hidden = !menu.hidden; c.setAttribute("aria-expanded", String(!menu.hidden)); if (!menu.hidden) menu.querySelector("button").focus(); return; }
-      menu.hidden = true;
+      if (k === "menu") { menuShow(menu.hidden); if (!menu.hidden) menu.querySelector("button").focus(); return; }
+      menuShow(false);
       if (k === "models") { askedDownload = true; await modelDialog(); updateStatus(); return; }
       if (k === "voice") { await voiceDialog(); return; }
       if (k === "rooms") return roomsDialog();
@@ -1915,7 +1990,7 @@
     open, close, count: (id) => counts[id] || 0,
     isDue: (id) => { const d = dueInfo(id); return !!(d && d.due); }, reviewHTML, onSolved, onCheck, solves: () => solves,
     nextIn: (id) => { const d = dueInfo(id); return d ? Math.max(0, d.gap - d.ago) : null; },
-    clearSolves() { Object.keys(solves).forEach((k) => delete solves[k]); LS.del("pydsa.coach.solves"); },
+    setSolves(o) { Object.keys(solves).forEach((k) => delete solves[k]); Object.assign(solves, cleanSolves(o)); savedSolves.save(); }, asks,
     mergeSolves(o) { Object.entries(o || {}).forEach(([id, t]) => (Array.isArray(t) ? t : []).forEach((x) => { if (byId(id) && x > 1e12) addSolve(id, x); })); },
     // for tests
     _: { guardSpoilers, extractCode, mdToHTML, buildMessages, systemPrompt, sessionLine, historyLine, offlineReply, offlineApproach, offlineHint, offlineExplain, offlineTerm, offlinePerf, offlineAlt, offlineTalk, offlineTradeoffs, offlineScore, offlineInterview, nextAfterCheck, typedIntent, termsIn, isTermQ, quizQuestion, quizAnswer, bugJudge, plantBug, voiceStats, deliveryNote, buildProfile, refreshProfile,

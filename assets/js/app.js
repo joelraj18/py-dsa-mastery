@@ -12,10 +12,10 @@
     ALL.push(p);
   }));
   const LC = ALL.filter((p) => !p.revision);      // the real problems (without the revision slots)
-  const BY_ID = Object.fromEntries(ALL.map((p) => [p.id, p]));
+  const byId = (list) => Object.assign(Object.create(null), Object.fromEntries(list.map((x) => [x.id, x])));   // no built-in names like "constructor"
+  const BY_ID = byId(ALL), OTHER = window.OTHER_LC || {};
   const PATTERNS = window.PATTERNS, GROUPS = window.PATTERN_GROUPS, VISUALS = window.VISUALS || [];
-  const VIZ_BY_ID = Object.fromEntries(VISUALS.map((v) => [v.id, v]));
-  const PAT_BY_ID = Object.fromEntries(PATTERNS.map((p) => [p.id, p]));
+  const VIZ_BY_ID = byId(VISUALS), PAT_BY_ID = byId(PATTERNS);
   const LAB = window.PYDSA_LAB, GROUP = window.PYDSA_GROUP;
 
   // pattern families: colour + short code (AH1, PW2 …) to make them easy to recall
@@ -53,13 +53,24 @@
   });
 
   /* ---------------- persistent state ---------------- */
-  const KEY = "pydsa.state";
-  const state = Object.assign(
-    { done: {}, star: {}, notes: {}, rev: {}, practice: false },
-    (() => { try { return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { return {}; } })()
-  );
-  let warned = false;
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { if (!warned) { warned = true; toast("Your browser doesn't let me save. Progress is lost when you close the page."); } } };
+  const { shared, plain } = window.PYDSA_STORE;
+  // only entries of the right kind (the saved text or an imported file may be broken)
+  const keep = (o, ok) => Object.fromEntries(Object.entries(plain(o) ? o : {}).map(([id, v]) => [id, /^[a-z]+\d+$/.test(id) ? ok(v) : undefined]).filter(([, v]) => v !== undefined));
+  const cleanState = (d) => ({
+    done: keep(d.done, (v) => (typeof v === "number" && v > 1 && v < 1e14 ? v : v ? 1 : undefined)),      // when it was solved. 1: some time ago, no date
+    star: keep(d.star, (v) => (v ? 1 : undefined)),
+    notes: keep(d.notes, (v) => (typeof v === "string" && v.trim() ? v : undefined)),
+    rev: keep(d.rev, (v) => (plain(v) && BY_ID[v.pick] ? { pick: v.pick, at: +v.at || 0 } : undefined)),
+    practice: !!d.practice,
+    last: BY_ID[d.last] ? d.last : "",                                   // the problem that was opened last
+  });
+  const state = {};
+  const saved = shared("pydsa.state", state, cleanState, () => fromElsewhere());
+  // a bar that stays: this message must not be missed
+  const save = () => {
+    const ok = saved.save(), bar = $("#nosave"); if (ok) { if (bar) bar.remove(); return; }
+    if (!bar) $("#app").insertAdjacentHTML("afterbegin", `<p class="nosave" id="nosave" role="alert">⚠ Your browser doesn't let this page save anything. Your progress, notes and code are gone when you close it. A private window or blocked cookies can be the reason, or a full disk.</p>`);
+  };
 
   /* ---------------- ui state ---------------- */
   const ui = {
@@ -88,7 +99,11 @@
     const t = $("#toast");
     t.textContent = msg; t.classList.add("show"); t.classList.toggle("has-act", !!act);
     if (act) { const b = document.createElement("button"); b.textContent = act.label; b.onclick = () => { t.classList.remove("show"); act.fn(); }; t.appendChild(b); }
-    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), act ? 6000 : 1800);
+    const wait = () => { clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), act ? act.ms || 6000 : 1800); };
+    t.onpointerenter = t.onfocus = () => clearTimeout(toast._t);      // no hurry while you are on it
+    t.onpointerleave = t.onblur = wait;
+    if (act) { t.lastChild.onfocus = t.onfocus; t.lastChild.onblur = wait; }
+    wait();
   }
   window.PYDSA_toast = toast;
 
@@ -126,7 +141,27 @@
       $$(`[data-wkbar="${w.n}"]`).forEach((el) => (el.style.width = (100 * d / w.problems.length) + "%"));
       $$(`[data-weekdone="${w.n}"]`).forEach((el) => (el.hidden = d === w.problems.length));
     });
+    paintNext();
     if (GROUP) GROUP.onProgress();
+  }
+  // bring a row up to date (tick, star, note) without touching its open panel
+  function paintRow(id) {
+    const row = document.getElementById("prob-" + id); if (!row) return;
+    const done = !!state.done[id], star = !!state.star[id], rev = BY_ID[id].revision;
+    row.classList.toggle("done", done);
+    $(".check", row).setAttribute("aria-pressed", done);
+    const b = $(".pd-actions [data-done]", row); if (b) b.textContent = done ? (rev ? "✓ Done" : "✓ Solved") : rev ? "Mark done" : "Mark solved";
+    const s = $(".star", row); if (s) { s.classList.toggle("on", star); s.textContent = star ? "★" : "☆"; s.setAttribute("aria-pressed", star); }
+    const n = $("[data-note]", row), text = state.notes[id] || "";
+    if (n && n !== document.activeElement && n.value !== text) n.value = text;
+  }
+  // another tab, a friend's sync or an import changed something
+  function fromElsewhere() {
+    document.body.classList.toggle("practice", !!state.practice);
+    const t = $("#practice-toggle"); if (t && t.checked !== !!state.practice) { t.checked = !!state.practice; if (rendered.roadmap) renderProblemLists(); }
+    ALL.forEach((p) => { if (p.revision && ui.open.has(p.id)) rerenderProblem(p.id); else paintRow(p.id); });
+    updateProgress(); applyFilters();
+    if (!$("#view-review").hidden) renderReview();
   }
   // tick a problem (from the checkbox, a passed check, or the coach)
   function setDone(id, on, quiet) {
@@ -148,11 +183,10 @@
     const slot = ALL.find((r) => r.revision && !state.done[r.id] && state.rev[r.id] && state.rev[r.id].pick === p.id);
     const fresh = !state.done[p.id];
     setDone(p.id, true, true);
-    if (slot) { setDone(slot.id, true, true); const el = document.getElementById("prob-" + slot.id); if (el) el.outerHTML = problemRow(slot); }
+    if (slot) { setDone(slot.id, true, true); paintRow(slot.id); }
     if (fresh || slot) {
       toast(slot ? `Solved again ✓ ${slot.title.split(":")[0]} is done` : "Nice! Marked as solved ✓");
-      const row = document.getElementById("prob-" + p.id);      // update the row, keep the open panel
-      if (row) { row.classList.add("done"); $(".check", row).setAttribute("aria-pressed", "true"); const b = $(".pd-actions [data-done]", row); if (b) b.textContent = "✓ Solved"; }
+      paintRow(p.id);
     }
     again(p.id);
   }
@@ -168,12 +202,26 @@
     setTimeout(() => el.scrollIntoView({ block: "start" }), 350);
   }
   const rendered = {};
-  function route() {
+  const NAMES = { __proto__: null, patterns: "Code to Remember", visuals: "Visualizations", review: "Review", group: "Study group" };
+  const place = () => {
     let h = location.hash.replace(/^#/, "");
     try { h = decodeURIComponent(h); } catch (e) { /* a broken link: use it as it is */ }
-    h = h || "roadmap";
-    if (h === "app") return;                    // the "skip to content" link
-    const [head, arg, sub] = h.split("/");
+    return (h || "roadmap").split("/");
+  };
+  // the name in the browser tab, the history and a bookmark
+  function setTitle() {
+    const [head, arg] = place(), id = String(arg || "").replace(/^pat-/, "");
+    const it = head === "p" ? BY_ID[arg] && label(BY_ID[arg]) : head === "patterns" && PAT_BY_ID[id] ? PAT_BY_ID[id].title : head === "visuals" && VIZ_BY_ID[arg] ? VIZ_BY_ID[arg].title : NAMES[head] || "";
+    document.title = it ? `${it} · Python DSA Mastery` : "Python DSA Mastery: 10-Week Roadmap";
+  }
+  // The address follows the problem you have open, so a reload, a bookmark or a copied link comes back to it.
+  // It replaces the address: the Back button still leaves the roadmap with one click.
+  function setHash(h) {
+    if (location.hash !== h) { try { history.replaceState(null, "", h); } catch (e) { return; } if (GROUP) GROUP.moved(); }
+    setTitle();
+  }
+  function route() {
+    const [head, arg, sub] = place(), prob = head === "p" ? BY_ID[arg] : null;
     let view = head;
     if (head === "p") view = "roadmap";
     if (head === "join") {
@@ -182,18 +230,23 @@
       history.replaceState(null, "", "#group");
     }
     if (!views.includes(view)) view = "roadmap";
+    if (prob) {
+      ui.open.add(arg);
+      if (sub && PTABS.some(([k]) => k === sub)) ui.ptab[arg] = sub;
+      if (!matches(prob)) noFilters();            // make sure the filters don't hide it
+      opened(arg);
+    }
+    if (view === "review" && ["todo", "due", "starred", "done", "all"].includes(arg) && ui.reviewPool !== arg) { ui.reviewPool = arg; ui.reviewId = null; }
+    setTitle();
 
     views.forEach((v) => ($(`#view-${v}`).hidden = v !== view));
     $$(".tabs a").forEach((a) => { const on = a.dataset.tab === view; a.classList.toggle("active", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
 
-    if (!rendered[view] || view === "review" || view === "group") { RENDER[view](); rendered[view] = true; }
+    const fresh = !rendered[view];
+    if (fresh || view === "review" || view === "group") { rendered[view] = true; RENDER[view](); }
 
-    if (head === "p" && arg && BY_ID[arg]) {
-      ui.open.add(arg);
-      if (sub && PTABS.some(([k]) => k === sub)) ui.ptab[arg] = sub;
-      // make sure filters don't hide it
-      if (!matches(BY_ID[arg])) { ui.query = ""; $("#search").value = ""; ui.diff.clear(); ui.topic = "all"; ui.status = "all"; renderRoadmapFilters(); }
-      renderProblemLists();
+    if (prob) {
+      if (!fresh) { rerenderProblem(arg); renderRoadmapFilters(); applyFilters(); }
       requestAnimationFrame(() => {
         const el = document.getElementById("prob-" + arg);
         if (el) scrollToEl(el);
@@ -204,6 +257,7 @@
         scrollToEl(el);
         el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
       });
+      else window.scrollTo({ top: 0 });
     } else if (head !== "p") {
       window.scrollTo({ top: 0 });
     }
@@ -214,17 +268,51 @@
   /* =======================================================================
      ROADMAP
      ======================================================================= */
+  const filtered = () => !!(ui.diff.size || ui.topic !== "all" || ui.status !== "all" || ui.query);
+  function noFilters() { ui.query = ""; $("#search").value = ""; ui.diff.clear(); ui.topic = "all"; ui.status = "all"; }
+  const hay = (p) => p._hay || (p._hay = [p.title, p.num, p.diff, p.topic, p.task, p.idea, ...(p.tags || []), ...(p.patterns || []).map((id) => (PAT_BY_ID[id] || {}).title), "week " + p.week].join(" ").toLowerCase());
+  const words = () => ui.query.toLowerCase().split(/\s+/);
   function matches(p) {
     if (ui.diff.size && !ui.diff.has(p.diff)) return false;
     if (ui.topic !== "all" && p.topic !== ui.topic) return false;
     if (ui.status === "todo" && state.done[p.id]) return false;
     if (ui.status === "done" && !state.done[p.id]) return false;
     if (ui.status === "starred" && !state.star[p.id]) return false;
-    if (ui.query) {
-      const hay = [p.title, p.num, p.diff, p.topic, p.task, p.idea, ...(p.tags || []), ...(p.patterns || []).map((id) => (PAT_BY_ID[id] || {}).title), "week " + p.week].join(" ").toLowerCase();
-      return ui.query.toLowerCase().split(/\s+/).every((t) => hay.includes(t));
+    return !ui.query || words().every((t) => hay(p).includes(t));
+  }
+  // show and hide rows; open panels (an editor, a running step-through) stay as they are
+  function applyFilters() {
+    const box = $("#weeks"); if (!box || !box.firstChild) return;
+    let n = 0;
+    WEEKS.forEach((w) => {
+      let any = false;
+      w.problems.forEach((p) => { const on = matches(p); document.getElementById("prob-" + p.id).hidden = !on; if (on) { any = true; n++; } });
+      document.getElementById("wk-" + w.n).hidden = !any;
+    });
+    const hits = $("#hits"), on = filtered(), also = [];
+    if (ui.query.length > 2) {
+      const all = (t) => words().every((x) => t.toLowerCase().includes(x));
+      PATTERNS.forEach((p) => { if (all(p.title + " " + (p.signals || []).join(" "))) also.push(patChip(p)); });
+      VISUALS.forEach((v) => { if (all(v.title)) also.push(`<a class="rchip viz" href="#visuals/${v.id}">◐ ${esc(v.title)}</a>`); });
     }
-    return true;
+    hits.hidden = !on; $("#next-up").hidden = on;
+    const say = on ? (n ? `${n} of ${ALL.length} problems` : "No problems match.") : "", live = $("#hits-say");
+    if (live.textContent !== say) live.textContent = say;
+    hits.innerHTML = on ? `<span>${say.replace(/^\d+/, "<b>$&</b>")}</span> <button class="btn small" id="clear-filters">Show all</button>${also.length ? `<div class="related">Also: ${also.slice(0, 8).join("")}</div>` : ""}` : "";
+  }
+
+  /* ---------------- where to go on ---------------- */
+  function opened(id) { if (state.last !== id && !BY_ID[id].revision) { state.last = id; save(); paintNext(); } }
+  function paintNext() {
+    const box = $("#next-up"); if (!box) return;
+    const C = window.PYDSA_COACH, due = C ? LC.filter((p) => C.isDue(p.id)).length : 0;
+    const next = ALL.find((p) => !state.done[p.id]), last = state.last && !state.done[state.last] ? BY_ID[state.last] : null;
+    const first = last || next, link = (p, cls, t) => `<a class="btn ${cls}" href="#p/${p.id}">${t}${esc(label(p))}</a>`;
+    box.innerHTML = `
+      <span class="mini-label">${!next ? "All done" : Object.keys(state.done).length || last ? "Go on with" : "Start here"}</span>
+      ${first ? link(first, "primary", "") : `<span>You solved all ${ALL.length}. Repeat them now and then, so they stay fresh.</span>`}
+      ${last && next && next !== last ? link(next, "", "Next: ") : ""}
+      ${due ? `<a class="btn" href="#review/due">↻ ${due} due for review</a>` : ""}`;
   }
 
   function renderRoadmap() {
@@ -249,7 +337,12 @@
           </div>
           <div class="filters" id="filters"></div>
         </aside>
-        <div id="weeks"></div>
+        <div>
+          <div class="next-up" id="next-up"></div>
+          <p class="sr-only" role="status" id="hits-say"></p>
+          <div class="hits" id="hits" hidden></div>
+          <div id="weeks"></div>
+        </div>
       </div>`;
     renderRoadmapFilters();
     renderProblemLists();
@@ -304,7 +397,23 @@
   }
   const patChip = (pt) => `<a class="rchip pchip" style="--gc:var(--grp${pt.gi})" href="#patterns/pat-${pt.id}"><b>${pt.code}</b>${esc(pt.title)}</a>`;
   const solutionHTML = (p, opts = {}) => codeBox(p.sols, { meta: true, ...opts });
-  const trapsHTML = (p) => (p.traps && p.traps.length ? `<div class="traps"><b class="mini-label">Watch out</b><ul class="gotchas">${p.traps.map((g) => `<li>${md(g)}</li>`).join("")}</ul></div>` : "");
+  // "LeetCode 167" becomes a link: to our own page if the problem is on the roadmap
+  const lcLinks = (html) => html.replace(/LeetCode (\d+)/g, (m, n) => {
+    const p = BY_ID["lc" + n], o = {}.hasOwnProperty.call(OTHER, n) ? OTHER[n] : null;
+    if (p) return `<a href="#p/${p.id}" title="${esc(p.title)}: on the roadmap">${m}</a>`;
+    return o ? `<a href="https://leetcode.com/problems/${o[1]}/" target="_blank" rel="noopener" title="${esc(o[0])} (${o[2]})">${m} ↗</a>${o[3] ? ' <span class="prem" title="Only paying LeetCode members can open it">premium</span>' : ""}` : m;
+  });
+  const mdl = (s) => lcLinks(md(s));
+  const trapsHTML = (p) => (p.traps && p.traps.length ? `<div class="traps"><b class="mini-label">Watch out</b><ul class="gotchas">${p.traps.map((g) => `<li>${mdl(g)}</li>`).join("")}</ul></div>` : "");
+  // LeetCode's limits, and what they say about the speed you need
+  const limitsHTML = (p, bare) => `<div class="limits"><b>Limits</b> <ul>${p.limits.map((x) => `<li>${/[≤<=]/.test(x) && !x.includes("`") && !/ at most /.test(x) ? `<code>${esc(x)}</code>` : md(x)}</li>`).join("")}</ul>
+      ${bare ? "" : `<p>${md(p.means)} <a href="#patterns/pat-py-limits">How to read limits</a></p>`}</div>`;
+  function interviewHTML(p) {
+    const C = window.PYDSA_COACH, asks = C ? C.asks(p) : p.ask.map((q) => ({ q, a: "" }));
+    return `<details class="intv"><summary>In an interview: what to ask, and what comes next</summary>
+      <b class="mini-label">Ask before you start</b><ul>${asks.map((x) => `<li>${mdl(x.q)}${x.a ? ` <span class="muted">${mdl(x.a)}</span>` : ""}</li>`).join("")}</ul>
+      <b class="mini-label">Follow-up questions</b><ul>${p.follow.map((x) => `<li>${mdl(x)}</li>`).join("")}</ul></details>`;
+  }
 
   const PTABS = [["solution", "Solution"], ["viz", "▶ Visualize"], ["try", "Try it"], ["examples", "Examples"], ["concepts", "Concepts"]];
   function problemDetail(p, opts = {}) {
@@ -315,7 +424,7 @@
     const tabs = PTABS.map(([k, t]) => `<button role="tab" id="tab-${p.id}-${k}" aria-selected="${k === tab}" aria-controls="panel-${p.id}" tabindex="${k === tab ? 0 : -1}" class="${k === tab ? "on" : ""}" data-ptab="${k}" data-pid="${p.id}">${t}${k === "concepts" ? ` <span class="cnt">${p.vizAll.length}</span>` : ""}</button>`).join("");
     let body;
     if (tab === "solution") body = `${locked ? "" : `<div class="plan"><b class="mini-label">Plan</b><ol>${p.plan.map((s) => `<li>${md(s)}</li>`).join("")}</ol></div>`}
-      ${solutionHTML(p, { locked, revealId: p.id })}${locked ? "" : trapsHTML(p)}`;
+      ${solutionHTML(p, { locked, revealId: p.id })}${locked ? "" : trapsHTML(p) + interviewHTML(p)}`;
     else if (tab === "viz" && locked) body = `<div class="lab-note">The step-through shows the solution. Try it yourself first, or <button class="btn small" data-reveal="${p.id}">reveal it</button>.</div>`;
     else body = `<div class="ptab-panel" data-panel="${tab}" data-pid="${p.id}"></div>`;
     return `
@@ -327,6 +436,7 @@
         <button class="btn" data-done="${p.id}">${state.done[p.id] ? "✓ Solved" : "Mark solved"}</button>
       </div>
       <p class="task"><b>Task</b>${md(p.task)}</p>
+      ${limitsHTML(p, noIdea)}
       <div class="idea ${noIdea ? "locked" : ""}"><span class="lbl">Key idea</span><span${noIdea ? ' aria-hidden="true"' : ""}>${md(p.idea)}</span>${noIdea ? `<button class="btn small reveal" data-hint="${p.id}">Show hint</button>` : ""}</div>
       <div class="ptabs" role="tablist" aria-label="${esc(p.title)}">${tabs}</div>
       <div class="ptab-body" role="tabpanel" id="panel-${p.id}" aria-labelledby="tab-${p.id}-${tab}">${body}</div>
@@ -381,10 +491,7 @@
 
   function renderProblemLists() {
     const box = $("#weeks"); if (!box) return;
-    box.innerHTML = WEEKS.map((w) => {
-      const list = w.problems.filter(matches);
-      if (!list.length) return "";
-      return `
+    box.innerHTML = WEEKS.map((w) => `
       <section class="week" id="wk-${w.n}">
         <div class="week-head">
           <span class="wk-label">Week ${w.n}</span>
@@ -393,17 +500,19 @@
           <button class="btn small ghost wk-all" data-weekdone="${w.n}" title="Tick every problem of this week">✓ Mark week solved</button>
         </div>
         <p class="week-goal">${esc(w.goal)}</p>
-        <div class="plist">${list.map(problemRow).join("")}</div>
-      </section>`;
-    }).join("") || `<div class="empty">No problems match these filters. <button class="btn small" id="clear-filters">Show all</button></div>`;
+        <div class="plist">${w.problems.map(problemRow).join("")}</div>
+      </section>`).join("");
     document.body.classList.toggle("practice", !!state.practice);
+    applyFilters();
     updateProgress();
     mountPanels();
   }
 
   function rerenderProblem(id) {
     const el = document.getElementById("prob-" + id);
-    if (el) el.outerHTML = problemRow(BY_ID[id]);
+    if (!el) return;
+    const hide = el.hidden; el.outerHTML = problemRow(BY_ID[id]);
+    document.getElementById("prob-" + id).hidden = hide;
     mountPanels();
   }
 
@@ -519,6 +628,7 @@
           <div class="fc-meta"><span class="diff ${p.diff}">${p.diff}</span><span>Week ${p.week}</span>${ui.reviewStep ? `<span>· ${esc(p.topic)}</span>` : ""}${state.star[p.id] ? "<span>★</span>" : ""}</div>
           <h2>${esc(label(p))}</h2>
           <p class="task" style="margin:0"><b>Task</b>${md(p.task)}</p>
+          ${limitsHTML(p, ui.reviewStep < 1)}
           <div class="fc-steps">
             <a class="btn" href="#p/${p.id}/try">Solve it here</a>
             <a class="btn" href="${p.url}" target="_blank" rel="noopener">Open on LeetCode ↗</a>
@@ -527,7 +637,7 @@
             ${ui.reviewStep < 2 ? `<button class="btn ${ui.reviewStep === 1 ? "primary" : ""}" id="rv-sol">Show solution</button>` : ""}
           </div>
           ${ui.reviewStep >= 1 ? `<div class="idea"><span class="lbl">Key idea</span><span>${md(p.idea)}</span></div>` : ""}
-          ${ui.reviewStep >= 2 ? `<div class="plan"><b class="mini-label">Plan</b><ol>${p.plan.map((s) => `<li>${md(s)}</li>`).join("")}</ol></div>${solutionHTML(p)}${trapsHTML(p)}` : ""}
+          ${ui.reviewStep >= 2 ? `<div class="plan"><b class="mini-label">Plan</b><ol>${p.plan.map((s) => `<li>${md(s)}</li>`).join("")}</ol></div>${solutionHTML(p)}${trapsHTML(p)}${interviewHTML(p)}` : ""}
           <div class="fc-steps">
             ${window.PYDSA_COACH && window.PYDSA_COACH.isDue(p.id) ? `<button class="btn primary" id="rv-again">✓ I solved it again</button>` : ""}
             <button class="btn" data-done="${p.id}">${state.done[p.id] ? "✓ Solved" : "Mark solved"}</button>
@@ -549,31 +659,40 @@
     const neg = sec < 0; sec = Math.abs(sec);
     return (neg ? "+" : "") + String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
   }
+  // a reload doesn't stop the clock
+  const keepTimer = (on) => { try { on ? sessionStorage.setItem("pydsa.timer", JSON.stringify({ ...timer, iv: 0 })) : sessionStorage.removeItem("pydsa.timer"); } catch (e) { /* private mode */ } };
   function tick() {
     const left = timer.running ? Math.round((timer.end - Date.now()) / 1000) : timer.remaining;
     const box = $("#timer");
     $("#timer-time").textContent = fmt(left);
     box.classList.toggle("warn", left <= 120 && left > 0);
     box.classList.toggle("over", left <= 0);
-    if (left <= 0 && timer.running && !timer.rung) { timer.rung = true; toast("⏱ Time's up! Look at the key idea, then finish it."); }
+    if (left <= 0 && timer.running && !timer.rung) { timer.rung = true; keepTimer(true); toast("⏱ Time's up! Look at the key idea, then finish it."); }
   }
   function startTimer(lbl, mins = 25) {
     Object.assign(timer, { label: lbl, mins, end: Date.now() + mins * 60000, running: true, rung: false });
-    $("#timer-label").textContent = lbl; $("#timer").hidden = false; $("#timer-pause").textContent = "Pause";
+    showTimer(); keepTimer(true);
+  }
+  function showTimer() {
+    $("#timer-label").textContent = timer.label; $("#timer").hidden = false; $("#timer-pause").textContent = timer.running ? "Pause" : "Resume";
     clearInterval(timer.iv); timer.iv = setInterval(tick, 1000); tick();
   }
+  try {
+    const t = JSON.parse(sessionStorage.getItem("pydsa.timer"));
+    if (t && typeof t.label === "string" && [t.mins, t.end, t.remaining].every(Number.isFinite)) { Object.assign(timer, { label: t.label, mins: t.mins, end: t.end, remaining: t.remaining, running: !!t.running, rung: !!t.rung }); showTimer(); }
+  } catch (e) { /* nothing saved */ }
   $("#timer-pause").addEventListener("click", () => {
     if (timer.running) { timer.remaining = Math.round((timer.end - Date.now()) / 1000); timer.running = false; $("#timer-pause").textContent = "Resume"; }
     else { timer.end = Date.now() + timer.remaining * 1000; timer.running = true; $("#timer-pause").textContent = "Pause"; clearInterval(timer.iv); timer.iv = setInterval(tick, 1000); }
-    tick();
+    tick(); keepTimer(true);
   });
   $("#timer-reset").addEventListener("click", () => startTimer(timer.label, timer.mins));
-  $("#timer-close").addEventListener("click", () => { clearInterval(timer.iv); timer.running = false; $("#timer").hidden = true; });
+  $("#timer-close").addEventListener("click", () => { clearInterval(timer.iv); timer.running = false; $("#timer").hidden = true; keepTimer(false); });
 
   /* =======================================================================
      EVENTS (delegated)
      ======================================================================= */
-  const showRow = (id) => { if (!$("#view-roadmap").hidden) { if (matches(BY_ID[id])) rerenderProblem(id); else renderProblemLists(); } if (!$("#view-review").hidden) renderReview(); };
+  const showRow = (id) => { paintRow(id); applyFilters(); if (!$("#view-review").hidden) renderReview(); };
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-coach],[data-done],[data-star],[data-toggle],[data-f],[data-cb],[data-copy],[data-reveal],[data-hint],[data-timer],[data-ptab],[data-weekdone],[data-revpick],[data-revstart],[data-revclear],#collapse-all,#clear-filters,#rv-next,#rv-hint,#rv-sol,#rv-again");
     if (!t) return;
@@ -581,6 +700,7 @@
     if (t.dataset.ptab) {
       ui.ptab[t.dataset.pid] = t.dataset.ptab;
       rerenderProblem(t.dataset.pid);
+      setHash(`#p/${t.dataset.pid}/${t.dataset.ptab}`);
       const nb = document.getElementById(`tab-${t.dataset.pid}-${t.dataset.ptab}`);
       if (nb && e.detail === 0) nb.focus(); // keyboard activation: keep focus on the tab
       return;
@@ -596,16 +716,14 @@
       e.stopPropagation();
       const id = t.dataset.star;
       if (state.star[id]) delete state.star[id]; else state.star[id] = 1;
-      save();
-      const row = document.getElementById("prob-" + id), b = row && $(".star", row);       // keep an open panel as it is
-      if (b && matches(BY_ID[id])) { const on = !!state.star[id]; b.classList.toggle("on", on); b.textContent = on ? "★" : "☆"; b.setAttribute("aria-pressed", on); if (!$("#view-review").hidden) renderReview(); }
-      else showRow(id);
+      save(); showRow(id);
       return;
     }
     if (t.dataset.weekdone) {
       const w = WEEKS.find((x) => x.n === +t.dataset.weekdone), now = w.problems.filter((p) => !state.done[p.id]).map((p) => p.id);
-      now.forEach((id) => (state.done[id] = 1)); save(); renderProblemLists();      // 1: solved some time ago, no date
-      toast(`Week ${w.n} marked as solved ✓`, { label: "Undo", fn: () => { now.forEach((id) => delete state.done[id]); save(); renderProblemLists(); } });
+      const show = () => { save(); now.forEach(paintRow); applyFilters(); updateProgress(); };
+      now.forEach((id) => (state.done[id] = 1)); show();      // 1: solved some time ago, no date
+      toast(`Week ${w.n} marked as solved ✓`, { label: "Undo", fn: () => { now.forEach((id) => delete state.done[id]); show(); } });
       return;
     }
     if (t.dataset.revpick) { state.rev[t.dataset.revpick] = { pick: t.dataset.pid, at: Date.now() }; save(); rerenderProblem(t.dataset.revpick); return; }
@@ -622,7 +740,8 @@
     if (t.dataset.toggle) {
       if (e.target.closest("a")) return;
       const id = t.dataset.toggle, key = e.detail === 0;
-      if (ui.open.has(id)) ui.open.delete(id); else ui.open.add(id);
+      if (ui.open.has(id)) { ui.open.delete(id); if (place()[1] === id) setHash("#roadmap"); }
+      else { ui.open.add(id); setHash("#p/" + id); opened(id); }
       rerenderProblem(id);
       if (key) { const b = $(`#prob-${CSS.escape(id)} .p-title`); if (b) b.focus(); }
       return;
@@ -631,7 +750,7 @@
       const g = t.dataset.f, v = t.dataset.v;
       if (g === "diff") { if (ui.diff.has(v)) ui.diff.delete(v); else ui.diff.add(v); }
       else ui[g] = ui[g] === v && v !== "all" ? "all" : v;
-      renderRoadmapFilters(); renderProblemLists();
+      renderRoadmapFilters(); applyFilters();
       return;
     }
     if (t.dataset.cb && t.tagName === "BUTTON") {
@@ -646,7 +765,8 @@
     }
     if (t.dataset.hint) {                       // only the key idea; the open tab stays as it is
       e.stopPropagation(); ui.hinted.add(t.dataset.hint);
-      const box = t.closest(".idea"); box.classList.remove("locked"); $("[aria-hidden]", box).removeAttribute("aria-hidden"); t.remove();
+      const box = t.closest(".idea"); box.classList.remove("locked"); $("[aria-hidden]", box).removeAttribute("aria-hidden");
+      $(".limits", box.parentElement).outerHTML = limitsHTML(BY_ID[t.dataset.hint]); t.remove();
       return;
     }
     if (t.dataset.reveal) {
@@ -655,8 +775,8 @@
       return;
     }
     if (t.dataset.timer) { e.stopPropagation(); const p = BY_ID[t.dataset.timer]; startTimer(label(p), minutes(p)); return; }
-    if (t.id === "collapse-all") { ui.open.clear(); renderProblemLists(); return; }
-    if (t.id === "clear-filters") { ui.query = ""; $("#search").value = ""; ui.diff.clear(); ui.topic = "all"; ui.status = "all"; renderRoadmapFilters(); renderProblemLists(); return; }
+    if (t.id === "collapse-all") { const ids = [...ui.open]; ui.open.clear(); ids.forEach(rerenderProblem); if (place()[0] === "p") setHash("#roadmap"); return; }
+    if (t.id === "clear-filters") { noFilters(); renderRoadmapFilters(); applyFilters(); if (e.detail === 0) search.focus(); return; }
     if (t.id === "rv-next") { pickRandom(); renderReview(); return; }
     if (t.id === "rv-hint") { ui.reviewStep = 1; renderReview(); return; }
     if (t.id === "rv-sol") { ui.reviewStep = 2; renderReview(); return; }
@@ -664,7 +784,7 @@
   });
 
   document.addEventListener("change", (e) => {
-    if (e.target.id === "topic") { ui.topic = e.target.value; renderProblemLists(); }
+    if (e.target.id === "topic") { ui.topic = e.target.value; applyFilters(); }
     if (e.target.id === "practice-toggle") {
       state.practice = e.target.checked; save(); ui.revealed.clear(); ui.hinted.clear(); renderProblemLists();
       toast(state.practice ? "Practice mode on: solutions hidden" : "Practice mode off");
@@ -672,25 +792,27 @@
     if (e.target.id === "pool") { ui.reviewPool = e.target.value; pickRandom(); renderReview(); }
   });
 
-  let noteTimer;
+  // notes: kept at once, written to the browser's storage when you pause, leave the page or switch tabs
+  let noteTimer = 0;
+  const saveNotes = () => { if (noteTimer) { clearTimeout(noteTimer); noteTimer = 0; save(); } };
   document.addEventListener("input", (e) => {
-    if (e.target.dataset && e.target.dataset.note) {
-      const id = e.target.dataset.note, v = e.target.value;
-      clearTimeout(noteTimer);
-      noteTimer = setTimeout(() => { if (v.trim()) state.notes[id] = v; else delete state.notes[id]; save(); }, 300);
-    }
+    const id = e.target.dataset && e.target.dataset.note; if (!id) return;
+    if (e.target.value.trim()) state.notes[id] = e.target.value; else delete state.notes[id];
+    clearTimeout(noteTimer); noteTimer = setTimeout(saveNotes, 300);
   });
+  window.addEventListener("pagehide", saveNotes);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveNotes(); });
 
   // search
   const search = $("#search");
   search.addEventListener("input", () => {
     ui.query = search.value.trim();
     if ($("#view-roadmap").hidden) location.hash = "#roadmap";
-    renderProblemLists();
+    applyFilters();
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); search.focus(); }
-    if (e.key === "Escape" && document.activeElement === search) { search.value = ""; ui.query = ""; renderProblemLists(); search.blur(); }
+    if (e.key === "Escape" && document.activeElement === search) { search.value = ""; ui.query = ""; applyFilters(); search.blur(); }
   });
 
   // theme
@@ -701,39 +823,72 @@
   });
 
   // export / import / reset
+  const COACH = () => window.PYDSA_COACH;
   const codeKeys = () => { try { return Object.keys(localStorage).filter((k) => k.startsWith("pydsa.try.")); } catch (e) { return []; } };
+  const allCode = () => Object.fromEntries(codeKeys().map((k) => [k.slice(10), LAB.store.get(k)]));
+  // everything as text, and back again (for Undo)
+  const snapshot = () => ({ state: JSON.stringify(state), code: allCode(), solves: JSON.stringify(COACH() ? COACH().solves() : {}) });
+  function showAll() { Object.keys(rendered).forEach((k) => delete rendered[k]); route(); updateProgress(); }
+  function putBack(was) {
+    Object.assign(state, JSON.parse(was.state)); save();
+    codeKeys().forEach((k) => LAB.store.set(k, null));
+    Object.entries(was.code).forEach(([id, c]) => LAB.store.set(LAB.tryKey(id), c));
+    if (COACH()) COACH().setSolves(JSON.parse(was.solves));
+    showAll();
+  }
   $("#export-btn").addEventListener("click", () => {
-    const code = Object.fromEntries(codeKeys().map((k) => [k.slice(10), localStorage.getItem(k)]));
-    const solves = window.PYDSA_COACH ? window.PYDSA_COACH.solves() : {};
-    const blob = new Blob([JSON.stringify({ ...state, code, solves }, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "python-dsa-progress.json"; a.click();
+    saveNotes();
+    const blob = new Blob([JSON.stringify({ ...state, code: allCode(), solves: COACH() ? COACH().solves() : {} }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"), d = new Date(), two = (n) => String(n).padStart(2, "0");
+    a.href = URL.createObjectURL(blob); a.download = `python-dsa-progress-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
+  // An import adds to what is here already, so it never costs you progress. The answer: what was new, in words
+  function importProgress(d) {
+    const known = (o) => Object.fromEntries(Object.entries(o).filter(([id]) => BY_ID[id])), inc = cleanState(d), got = { done: 0, star: 0, notes: 0, code: 0 };
+    Object.entries(known(inc.done)).forEach(([id, t]) => { if (!state.done[id]) got.done++; state.done[id] = Math.max(state.done[id] || 0, t); });
+    got.star = Object.keys(known(inc.star)).filter((id) => !state.star[id]).length;
+    Object.assign(state.star, known(inc.star));
+    state.rev = { ...known(inc.rev), ...state.rev };
+    if (!state.last) state.last = inc.last;
+    Object.entries(known(inc.notes)).forEach(([id, t]) => { const mine = state.notes[id] || ""; if (mine.includes(t)) return; got.notes++; state.notes[id] = t.includes(mine) ? t : `${mine}\n\n${t}`; });
+    Object.entries(known(plain(d.code) ? d.code : {})).forEach(([id, c]) => {
+      if (typeof c !== "string" || !c.trim() || BY_ID[id].revision) return;
+      const mine = LAB.savedCode(BY_ID[id]), note = "\n\n# ---- from the imported file ----\n" + c.trim().replace(/^/gm, "# ");
+      if (mine && (mine.trim() === c.trim() || mine.includes(note))) return;
+      got.code++; LAB.store.set(LAB.tryKey(id), mine ? mine.trimEnd() + note + "\n" : c);      // both versions are kept
+    });
+    if (COACH() && plain(d.solves)) COACH().mergeSolves(d.solves);
+    save();
+    const say = (k, one, many = one + "s") => (k ? [`${k} ${k === 1 ? one : many}`] : []);
+    return [...say(got.done, "solved problem"), ...say(got.star, "star"), ...say(got.notes, "note"), ...say(got.code, "solution")].join(", ");
+  }
+  $("#import-btn").addEventListener("click", () => $("#import-file").click());
   $("#import-file").addEventListener("change", (e) => {
     const f = e.target.files[0]; if (!f) return;
-    f.text().then((txt) => {
-      try {
-        const d = JSON.parse(txt), known = (o) => Object.fromEntries(Object.entries(o).filter(([id]) => BY_ID[id]));
-        if (!d || !["done", "star", "notes"].some((k) => d[k] && typeof d[k] === "object")) throw new Error("not an export");
-        ["done", "star", "notes", "rev"].forEach((k) => { if (d[k] && typeof d[k] === "object") state[k] = known(d[k]); });
-        Object.entries(d.code && typeof d.code === "object" ? d.code : {}).forEach(([id, c]) => { if (BY_ID[id] && typeof c === "string") LAB.store.set(LAB.tryKey(id), c); });
-        if (window.PYDSA_COACH && d.solves && typeof d.solves === "object") window.PYDSA_COACH.mergeSolves(d.solves);
-        save(); Object.keys(rendered).forEach((k) => delete rendered[k]); route(); updateProgress(); toast("Progress imported");
-      } catch (err) { toast("That file isn't an export from this site"); }
-    });
     e.target.value = "";
+    saveNotes();
+    f.text().then((txt) => {
+      let d = null; try { d = JSON.parse(txt); } catch (err) { /* not JSON */ }
+      if (!plain(d) || !["done", "star", "notes"].some((k) => plain(d[k]))) { toast("That file isn't an export from this site"); return; }
+      const was = snapshot(), what = importProgress(d);
+      showAll();
+      toast(what ? `Added: ${what}` : "There was nothing new in that file", what ? { label: "Undo", fn: () => { putBack(was); toast("Back to how it was"); }, ms: 12000 } : null);
+    }, () => toast("I couldn't read that file"));
   });
   $("#reset-btn").addEventListener("click", () => {
-    if (!confirm("Reset all progress, stars, notes and your code? This can't be undone (export first if unsure).")) return;
-    state.done = {}; state.star = {}; state.notes = {}; state.rev = {}; save(); codeKeys().forEach((k) => localStorage.removeItem(k)); if (window.PYDSA_COACH) window.PYDSA_COACH.clearSolves();
-    Object.keys(rendered).forEach((k) => delete rendered[k]); route(); updateProgress(); toast("Progress reset");
+    if (!confirm("Reset all progress, stars, notes and your code in this browser?")) return;
+    saveNotes(); saved.take();
+    const was = snapshot();
+    Object.assign(state, { done: {}, star: {}, notes: {}, rev: {}, last: "" }); save();
+    codeKeys().forEach((k) => LAB.store.set(k, null)); if (COACH()) COACH().setSolves({});
+    showAll(); toast("Progress reset", { label: "Undo", fn: () => { putBack(was); toast("Your progress is back"); }, ms: 12000 });
   });
 
   /* ---------------- boot ---------------- */
   window.PYDSA_APP = {
     ALL, LC, WEEKS, state, save, BY_ID, PAT_BY_ID, VIZ_BY_ID, PAT2VIZ, toast, startTimer, minutes, label, solved, setDone, copyText,
-    refresh() { updateProgress(); if (rendered.roadmap && !$(".ptab-panel[data-panel='try']")) renderProblemLists(); if (!$("#view-review").hidden) renderReview(); },
+    refresh: fromElsewhere, lcLinks,
     // only the small coach counters of the rows
     refreshCoach(id) { const b = document.querySelector(`#prob-${CSS.escape(id)} .coach-btn`); if (b) b.outerHTML = coachBtn(BY_ID[id]); },
     isLocked: (p) => !!state.practice && !ui.revealed.has(p.id),
@@ -759,10 +914,16 @@
     const j = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length;
     e.preventDefault();
     const pid = tb.dataset.pid, k = all[j].dataset.ptab;
-    ui.ptab[pid] = k; rerenderProblem(pid);
+    ui.ptab[pid] = k; rerenderProblem(pid); setHash(`#p/${pid}/${k}`);
     const nb = document.getElementById(`tab-${pid}-${k}`); if (nb) nb.focus();
   });
   window.addEventListener("hashchange", route);
+  // a link to where you already are: the address stays the same, so the browser would do nothing
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (a && !e.defaultPrevented && a.getAttribute("href") === location.hash) { e.preventDefault(); route(); }
+  });
+  $(".skip").addEventListener("click", (e) => { e.preventDefault(); const m = $("#app"); m.tabIndex = -1; m.focus(); });
   route();
   updateProgress();
 })();

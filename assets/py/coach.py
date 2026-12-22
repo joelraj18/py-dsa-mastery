@@ -1371,9 +1371,9 @@ def grow(code, sig, big, ref=None, tell=None, total=2.5):
             ms = _time(ns, sig, args) * 1000
         except BaseException as e:  # noqa: B902
             if points and isinstance(e, RecursionError):
-                return {"points": points, "deep": H.size_of(args)}
+                return {"points": points, "deep": H.size_of(sig, args)}
             return {"points": points, "err": H.describe(e)}
-        p = {"size": H.size_of(args), "n": k * 16 if probe.hit else sum(weight(a) if isinstance(a, (list, str)) else a for a in args), "w": max(weight(a) if isinstance(a, (list, str)) else 1 for a in args), "ms": round(ms, 4)}
+        p = {"size": H.size_of(sig, args), "n": k * 16 if probe.hit else sum(weight(a) if isinstance(a, (list, str)) else a for a in args), "w": max(weight(a) if isinstance(a, (list, str)) else 1 for a in args), "ms": round(ms, 4)}
         if ref_ns:
             try:
                 p["ref"] = round(_time(ref_ns, sig, args) * 1000, 4)

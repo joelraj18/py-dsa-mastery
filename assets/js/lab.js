@@ -9,9 +9,10 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const md = (s) => esc(s).replace(/`([^`]+)`/g, (m, c) => `<code>${c.replace(/\*/g, "&#42;")}</code>`).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
   const $ = (s, r) => r.querySelector(s), $$ = (s, r) => Array.from(r.querySelectorAll(s));
+  const mem = new Map();        // what the browser didn't let us save (private window, full): kept until the page closes
   const store = {
-    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode or full */ } },
+    get(k) { if (mem.has(k)) return mem.get(k); try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); mem.delete(k); } catch (e) { v === null ? mem.delete(k) : mem.set(k, v); } },
   };
 
   /* ---------------- Python highlighting ---------------- */
@@ -119,7 +120,8 @@
     if (t === "MemoryError") return "The program ran out of memory. Something keeps growing.";
     return "";
   }
-  const errorHTML = (e, p) => e.type === "Missing" ? `<div class="lab-note">${esc(e.msg)}</div>` : `<div class="lab-err"><b>${e.type === "WrongKind" ? "Wrong kind of answer" : esc(e.type)}</b>${e.line ? ` on line ${e.line}` : ""}: ${esc(e.msg)}${errorHelp(e, p) ? `<small>${md(errorHelp(e, p))}</small>` : ""}</div>`;
+  // bare: "Wrong kind of answer" already stands in the line above
+  const errorHTML = (e, p, bare) => e.type === "Missing" ? `<div class="lab-note">${esc(e.msg)}</div>` : `<div class="lab-err">${bare && e.type === "WrongKind" ? esc(e.msg.replace(/^./, (c) => c.toUpperCase())) : `<b>${e.type === "WrongKind" ? "Wrong kind of answer" : esc(e.type)}</b>${e.line ? ` on line ${e.line}` : ""}: ${esc(e.msg)}`}${errorHelp(e, p) ? `<small>${md(errorHelp(e, p))}</small>` : ""}</div>`;
 
   /* ---------------- code editor ---------------- */
   function editor(host, o) {
@@ -128,7 +130,7 @@
         <div class="ed-keys"><button type="button" data-ed="in" title="Indent">⇥ Indent</button><button type="button" data-ed="out" title="Unindent">⇤ Back</button><button type="button" data-ed="undo" title="Undo">↶ Undo</button></div>
         <div class="ed-scroll"><div class="ed-gut" aria-hidden="true"></div>
           <div class="ed-main"><pre class="py" aria-hidden="true"><code></code></pre>
-          <textarea spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" wrap="off" aria-label="${esc(o.label || "Your Python code")}" aria-describedby="ed-tip"></textarea></div></div>
+          <textarea spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" wrap="off" aria-label="${esc(o.label || "Your Python code")}" ${o.tip ? `aria-describedby="${o.tip}"` : ""}></textarea></div></div>
       </div>`;
     const ta = $("textarea", host), code = $("code", host), gut = $(".ed-gut", host);
     let bad = 0, leave = false;
@@ -299,6 +301,9 @@
   const speedOf = (b) => (!b.ok ? (b.err && b.err.type === "RecursionError" ? "deep" : "wrong") : b.ms > 500 && b.ms > b.ref_ms * 15 ? "slow" : "fine");
   const ms = (x) => (x >= 1000 ? (x / 1000).toFixed(1) + " s" : x >= 10 ? Math.round(x) + " ms" : x.toFixed(1) + " ms");
 
+  // what a slow solution means on LeetCode
+  const slowThere = (p) => (p.small ? `LeetCode's inputs are smaller here (${esc(p.small)}), so it can still pass there. In an interview, aim for ${esc(p.sols[0].time)}.` : "LeetCode can answer “Time Limit Exceeded” to that.");
+
   // verdict of a check as HTML
   function verdictHTML(p, r) {
     if (r.load) return `<div class="lab-verdict bad">Your code doesn't run yet.</div>${errorHTML(r.load, p)}`;
@@ -309,7 +314,7 @@
       return `<div class="lab-verdict bad">✗ ${what} on ${/^Example|^a |^random/.test(f.label) ? esc(f.label.replace(/^random/, "a random")) : `“${esc(f.label)}”`}</div>
         <dl class="ex-io"><dt>input</dt><dd><code>${esc(argsText(p, f.args, 420))}</code></dd><dt>expected</dt><dd><code>${esc(resultText(p, f.want, f.args, 300))}</code></dd>
         ${"out" in f ? `<dt class="b">yours</dt><dd class="b"><code>${esc(resultText(p, f.out, f.args, 300))}</code></dd>` : ""}</dl>
-        ${f.timeout ? `<div class="lab-err">Still running after ${f.seconds} seconds, so I stopped it.<small>Check that every round of your loop moves a pointer or makes the problem smaller.</small></div>` : f.err ? errorHTML(f.err, p) : none ? `<div class="lab-note">Your function returned <code>None</code>. Is a <code>return</code> missing on this path?</div>` : hint ? `<div class="lab-note">${md(hint)}</div>` : ""}
+        ${f.timeout ? `<div class="lab-err">Still running after ${f.seconds} seconds, so I stopped it.<small>Check that every round of your loop moves a pointer or makes the problem smaller.</small></div>` : f.err ? errorHTML(f.err, p, true) : none ? `<div class="lab-note">Your function returned <code>None</code>. Is a <code>return</code> missing on this path?</div>` : hint ? `<div class="lab-note">${md(hint)}</div>` : ""}
         ${f.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(f.print, 1500))}</pre></div>` : ""}
         ${f.timeout ? "" : `<div class="lab-actions"><button class="btn small" data-seefail>▶ Step through this input</button></div>`}${chips}`;
     }
@@ -317,8 +322,8 @@
     let extra = "";
     if (b) {
       if (r.speed === "fine") extra = `Large input (${esc(b.size)}): ${ms(b.ms)}, our solution ${ms(b.ref_ms)}.`;
-      else if (b.timeout) extra = `<b>But it's too slow.</b> It didn't finish ${esc(b.size)} in ${b.seconds} seconds. Our solution needs ${ms(b.ref_ms)}. LeetCode would say “Time Limit Exceeded”.`;
-      else if (r.speed === "slow") extra = `<b>But it's slow.</b> ${esc(b.size)}: ${ms(b.ms)}, our solution ${ms(b.ref_ms)}. LeetCode may say “Time Limit Exceeded”.`;
+      else if (b.timeout) extra = `<b>But it's too slow.</b> It didn't finish ${esc(b.size)} in ${b.seconds} seconds. Our solution needs ${ms(b.ref_ms)}. ${slowThere(p)}`;
+      else if (r.speed === "slow") extra = `<b>But it's slow.</b> ${esc(b.size)}: ${ms(b.ms)}, our solution ${ms(b.ref_ms)}. ${slowThere(p)}`;
       else if (r.speed === "deep") extra = `On a large input (${esc(b.size)}) the recursion goes deeper than Python's normal limit of 1000 calls. LeetCode allows more, so it can still pass there. In an interview, say so and offer a loop or your own stack.`;
       else extra = `The small tests pass, but with ${esc(b.size)} ${b.err ? `your code stops: <b>${esc(b.err.type)}</b>${b.err.line ? ` on line ${b.err.line}` : ""}: ${esc(b.err.msg)}` : `you return <code>${esc(b.out)}</code> instead of <code>${esc(b.want)}</code>`}. What changes when there is a lot of input, or when the numbers get big?`;
     }
@@ -327,11 +332,13 @@
     return `<div class="lab-verdict ${good ? "ok" : "mid"}">${good ? "✓ Accepted" : "✓ Right answers"}: ${r.tests.length} tests${r.random ? ` and ${r.random} random inputs` : ""} passed</div>${extra ? `<p class="lab-explain">${extra}</p>` : ""}${chips}`;
   }
 
+  let tips = 0;
   function mountTry(el, p, o = {}) {
     loading(el);
     data(p.id).then((d) => {
       const shows = d.ex.map((e, i) => ({ label: `Example ${i + 1}`, args: e.args, out: e.out }));
       let args = shows[0].args, want = shows[0].out, own = false, player = null, last = null;
+      const tip = "ed-tip" + ++tips;
       el.innerHTML = `
         <div class="try-ed"></div>
         <div class="lab-actions">
@@ -343,12 +350,17 @@
         </div>
         <div class="try-in"></div>
         <div class="lab-out" aria-live="polite"></div>
-        <p class="lab-explain" id="ed-tip">Runs in your browser with Python 3.13. Tab indents (Esc, then Tab leaves the editor), Ctrl/⌘ + Enter runs, Ctrl/⌘ + / comments. <code>List</code>, <code>deque</code>, <code>Counter</code>, <code>heapq</code> and friends are already imported, like on LeetCode.</p>`;
+        <p class="lab-explain" id="${tip}">Runs in your browser with Python 3.13. Tab indents (Esc, then Tab leaves the editor), Ctrl/⌘ + Enter runs, Ctrl/⌘ + / comments. <code>List</code>, <code>deque</code>, <code>Counter</code>, <code>heapq</code> and friends are already imported, like on LeetCode.</p>`;
       const out = $(".lab-out", el), st = $(".try-state", el);
       const ed = editor($(".try-ed", el), {
-        value: savedCode(p) || p.starter, label: `Python code for ${p.title}`,
+        value: savedCode(p) || p.starter, label: `Python code for ${p.title}`, tip,
         onChange: (v) => store.set(tryKey(p.id), v.trim() === p.starter.trim() || !v.trim() ? null : v),
         onRun: (shift) => act(shift ? "check" : "run"),
+      });
+      // the same problem is open in another tab: take over what is written there, unless the learner is typing here
+      window.addEventListener("storage", function other(e) {
+        if (!el.isConnected) { window.removeEventListener("storage", other); return; }
+        if (e.key === tryKey(p.id) && document.activeElement !== ed.ta) ed.load(savedCode(p) || p.starter);
       });
       const wipe = () => { if (player) player.destroy(); player = null; };
       let doing = "";      // what the spinner says once Python is ready
@@ -408,5 +420,5 @@
     }).catch(() => loadFail(el, () => mountTry(el, p, o)));
   }
 
-  window.PYDSA_LAB = { mountViz, mountTry, mountExamples, editor, highlight, val, argsText, resultText, data, runCheck, verdictHTML, errorHelp, errorHTML, savedCode, tryKey, store, failText, isDesign, esc, md, cut, HOW };
+  window.PYDSA_LAB = { slowThere, mountViz, mountTry, mountExamples, editor, highlight, val, argsText, resultText, data, runCheck, verdictHTML, errorHelp, errorHTML, savedCode, tryKey, store, failText, isDesign, esc, md, cut, HOW };
 })();

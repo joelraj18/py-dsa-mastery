@@ -1766,23 +1766,31 @@ def check(code, sig, how, ref, ex, edge, gen=None, big=None, runs=400, tell=None
         t = time.perf_counter()
         want = call(ref_ns, sig, a)
         ref_ms = round((time.perf_counter() - t) * 1000, 2)
-        tell({"stage": "big", "label": "a large input", "size": size_of(a), "ref_ms": ref_ms, "random": res["random"], "tests": None})
+        tell({"stage": "big", "label": "a large input", "size": size_of(sig, a), "ref_ms": ref_ms, "random": res["random"], "tests": None})
         r = attempt(ns, sig, a, want, how)
-        res["big"] = {"ok": r["ok"], "ms": r["ms"], "ref_ms": ref_ms, "size": size_of(a), **({"err": r["err"]} if "err" in r else {})}
+        res["big"] = {"ok": r["ok"], "ms": r["ms"], "ref_ms": ref_ms, "size": size_of(sig, a), **({"err": r["err"]} if "err" in r else {})}
         if "out" in r and not r["ok"]:
             res["big"].update(out=short(r["out"], 90), want=short(want, 90))
     res["ok"] = True
     return res
 
 
-def size_of(args):
-    """'20,000 numbers' for the large test."""
-    best = max(args, key=lambda a: len(a) if hasattr(a, "__len__") else 0)
-    if not hasattr(best, "__len__"):
-        return f"n = {best:,}" if isinstance(best, int) else str(best)
-    n = len(best)
+def size_of(sig, args):
+    """'20,000 items' for the large test."""
+    if sig["design"]:
+        return f"{len(args[0]):,} calls"
+    size = lambda a: len(a) if hasattr(a, "__len__") else 0  # noqa: E731
+    i = max(range(len(args)), key=lambda i: size(args[i]))
+    best, kind, n = args[i], sig["params"][i][1], size(args[i])
+    numbers = [(a, name) for a, (name, _) in zip(args, sig["params"]) if isinstance(a, int)]
+    if n < 30 and numbers and max(numbers)[0] > n:      # the work depends on a number, not on a list
+        return "{1} = {0:,}".format(*max(numbers))
     if isinstance(best, str):
         return f"{n:,} letters"
+    if kind == "list[]":
+        return f"{sum(map(len, best)):,} nodes in {n:,} lists"
+    if kind in ("list", "tree", "graph"):
+        return f"{n:,} nodes"
     if n and isinstance(best[0], list) and best[0] and all(isinstance(r, list) and len(r) == len(best[0]) for r in best) and len(best[0]) > 3:
         return f"{n:,} × {len(best[0]):,} cells"
     return f"{n:,} items"

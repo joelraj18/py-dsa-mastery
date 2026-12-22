@@ -55,7 +55,7 @@ $$;
 create or replace function public.pydsa_save(p_code text, p_name text, p_grp text, p_bits text, p_solved int,
                                             p_last text default null, p_last_at timestamptz default null)
 returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_id  text := pydsa_id(p_code);
   v_key text := pydsa_key(p_code);
@@ -70,8 +70,8 @@ begin
   on conflict (id) do update
      set name = excluded.name, grp = excluded.grp, bits = excluded.bits,
          solved = excluded.solved, updated_at = now(), last_seen = now(),
-         last_done    = case when p_last is null then p.last_done    else excluded.last_done    end,
-         last_done_at = case when p_last is null then p.last_done_at else excluded.last_done_at end
+         last_done    = case when excluded.solved = 0 then ''   when p_last is null then p.last_done    else excluded.last_done    end,
+         last_done_at = case when excluded.solved = 0 then null when p_last is null then p.last_done_at else excluded.last_done_at end
    where p.key_hash = excluded.key_hash;
   if not found then
     raise exception 'access code does not match this id';
@@ -81,7 +81,7 @@ end $$;
 
 create or replace function public.pydsa_load(p_code text)
 returns table (id text, name text, grp text, bits text, solved int, updated_at timestamptz)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select p.id, p.name, p.grp, p.bits, p.solved, p.updated_at
   from pydsa_progress p
   where p.id = pydsa_id(p_code) and p.key_hash = pydsa_key(p_code)
@@ -90,7 +90,7 @@ $$;
 create or replace function public.pydsa_group(p_grp text)
 returns table (id text, name text, bits text, solved int, updated_at timestamptz,
                last_seen timestamptz, page text, last_done text, last_done_at timestamptz)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select p.id, p.name, p.bits, p.solved, p.updated_at, p.last_seen, p.page, p.last_done, p.last_done_at
   from pydsa_progress p
   where p.grp = lower(trim(p_grp)) and p.grp <> ''
@@ -102,7 +102,7 @@ $$;
 -- It only touches an existing row, and only with the right access code.
 create or replace function public.pydsa_ping(p_code text, p_page text)
 returns void
-language sql volatile security definer set search_path = public as $$
+language sql volatile security definer set search_path = public, pg_temp as $$
   update pydsa_progress
      set last_seen = now(), page = left(coalesce(p_page, ''), 80)
    where id = pydsa_id(p_code) and key_hash = pydsa_key(p_code)

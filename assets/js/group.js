@@ -69,13 +69,24 @@
   };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const PKEY = "pydsa.profile";
-  const prof = Object.assign({ code: "", name: "", group: "", members: [], cloud: null }, (() => { try { return JSON.parse(localStorage.getItem(PKEY) || "{}") || {}; } catch (e) { return {}; } })());
-  if (!validCode(prof.code)) prof.code = newCode();
-  prof.id = idOf(prof.code);
+  const { shared, plain } = window.PYDSA_STORE;
+  const text = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  const isId = (v) => typeof v === "string" && /^[0-9A-F]{8}$/.test(v);
+  const when = (t) => Math.min(+t || 0, Date.now());              // a time from someone else's clock is never in the future
+  const cleanProf = (d) => ({
+    code: validCode(d.code) ? normCode(d.code) : "", name: text(d.name, 40), group: text(d.group, 40),
+    members: (Array.isArray(d.members) ? d.members : []).filter((m) => plain(m) && isId(m.id)).map((m) => ({ id: m.id, name: text(m.name, 40), bits: text(m.bits, 200), t: when(m.t) })),
+    cloud: plain(d.cloud) && d.cloud.url && d.cloud.key ? { url: String(d.cloud.url), key: String(d.cloud.key) } : null,
+    sharePage: d.sharePage !== false,
+    stored: !!d.stored,                                           // this progress was saved online at least once
+  });
+  const prof = {}, saved = shared("pydsa.profile", prof, cleanProf, () => { myId = idOf(prof.code); paintChip(); if (groupVisible() && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName)) render(); });
   const cfg = window.PYDSA_CONFIG || {};
+  if (!prof.code) prof.code = newCode();
   if (!prof.group && cfg.defaultGroup) prof.group = cfg.defaultGroup;
-  const saveProf = () => { try { localStorage.setItem(PKEY, JSON.stringify(prof)); } catch (e) { /* private mode */ } };
+  let myId = idOf(prof.code);
+  Object.defineProperty(prof, "id", { get: () => myId });         // follows from the code, so it isn't saved
+  const saveProf = () => saved.save();
   saveProf();
 
   /* ---------------- progress <-> bits ---------------- */
@@ -101,13 +112,13 @@
     const json = JSON.stringify({ v: 1, id: prof.id, n: prof.name, b: myBits(), t: Date.now() });
     return b64u.enc(new TextEncoder().encode(json));
   }
-  function parsePayload(text) {
-    let s = String(text || "").trim();
+  function parsePayload(pasted) {
+    let s = String(pasted || "").trim();
     const m = /#join\/([A-Za-z0-9_-]+)/.exec(s); if (m) s = m[1];
     s = s.replace(/^PYDSP-/, "");
     try {
       const o = JSON.parse(new TextDecoder().decode(b64u.dec(s)));
-      if (o && o.v === 1 && /^[0-9A-F]{8}$/.test(o.id)) return { id: o.id, name: String(o.n || "").slice(0, 40), bits: String(o.b || ""), t: +o.t || Date.now() };
+      if (o && o.v === 1 && isId(o.id)) return { id: o.id, name: text(o.n, 40), bits: text(o.b, 200), t: when(o.t) };
     } catch (e) { /* not a payload */ }
     return null;
   }
@@ -120,14 +131,14 @@
     const c = prof.cloud && prof.cloud.url ? prof.cloud : { url: cfg.supabaseUrl, key: cfg.supabaseAnonKey };
     return c.url && c.key ? { url: c.url.replace(/\/+$/, ""), key: c.key } : null;
   };
-  async function rpc(fn, args) {
+  async function rpc(fn, args, leaving) {
     const c = cloudCfg(); if (!c) throw new Error("not configured");
     const r = await fetch(`${c.url}/rest/v1/rpc/${fn}`, {
       method: "POST",
       // legacy anon keys are JWTs (eyJ…) and also go in Authorization; new sb_publishable_… keys only in apikey
       headers: Object.assign({ apikey: c.key, "Content-Type": "application/json", Accept: "application/json" },
         /^eyJ/.test(c.key) ? { Authorization: `Bearer ${c.key}` } : {}),
-      body: JSON.stringify(args),
+      body: JSON.stringify(args), ...(leaving ? { keepalive: true } : {}),        // still sent when you close the page right after a change
     });
     const txt = await r.text();
     if (!r.ok) { let m = txt; try { m = JSON.parse(txt).message || txt; } catch (e) { /* keep text */ } throw new Error(m); }
@@ -141,16 +152,17 @@
     Object.entries(app().state.done).forEach(([k, v]) => { if (typeof v === "number" && v > 1e12 && v > at) { id = k; at = v; } });
     return { id, at };
   }
-  async function cloudSave() {
+  async function cloudSave(leaving) {
     if (!cloudCfg()) return;
     // nothing worth storing yet (no name, nothing solved, no group of their own choosing): don't create a row,
     // so visitors who only browse don't fill the default group's board
     const autoGroup = !prof.group || prof.group.toLowerCase() === String(cfg.defaultGroup || "").toLowerCase();
-    if (autoGroup && !prof.name && !Object.keys(app().state.done).length) { sync.status = "ok"; sync.last = Date.now(); paintSync(); return; }
+    if (autoGroup && !prof.name && !prof.stored && !Object.keys(app().state.done).length) { sync.status = "ok"; sync.last = Date.now(); paintSync(); return; }
     try {
       const ls = lastSolved();
-      await rpc("pydsa_save", { p_code: prof.code, p_name: prof.name, p_grp: prof.group, p_bits: myBits(), p_solved: Object.keys(app().state.done).length, p_last: ls.id || null, p_last_at: ls.at ? new Date(ls.at).toISOString() : null });
+      await rpc("pydsa_save", { p_code: prof.code, p_name: prof.name, p_grp: prof.group, p_bits: myBits(), p_solved: Object.keys(app().state.done).length, p_last: ls.id || null, p_last_at: ls.at ? new Date(ls.at).toISOString() : null }, leaving);
       sync.status = "ok"; sync.last = Date.now();
+      if (!prof.stored) { prof.stored = true; saveProf(); }
     } catch (e) { failed(e); }
     paintSync();
   }
@@ -161,14 +173,15 @@
     if (row.name && !prof.name) prof.name = row.name;
     if (row.grp && !prof.group) prof.group = row.grp;
     mergeDone(bitsToSet(row.bits));
+    prof.stored = true;
     saveProf();
     return true;
   }
   async function cloudGroup() {
     if (!cloudCfg() || !prof.group) { sync.cloudMembers = []; return; }
     const rows = await rpc("pydsa_group", { p_grp: prof.group });
-    sync.cloudMembers = (rows || []).filter((r) => r && /^[0-9A-F]{8}$/.test(r.id)).map((r) => ({ id: r.id, name: r.name || "", bits: r.bits || "", t: Date.parse(r.updated_at) || 0, cloud: true,
-      seen: Date.parse(r.last_seen) || 0, page: r.page || "", last: r.last_done || "", lastAt: Date.parse(r.last_done_at) || 0 }));
+    sync.cloudMembers = (rows || []).filter((r) => r && isId(r.id)).map((r) => ({ id: r.id, name: text(r.name, 40), bits: text(r.bits, 200), t: when(Date.parse(r.updated_at)), cloud: true,
+      seen: when(Date.parse(r.last_seen)), page: text(r.page, 80), last: text(r.last_done, 20), lastAt: when(Date.parse(r.last_done_at)) }));
     sync.lastGroup = Date.now();
   }
 
@@ -185,10 +198,10 @@
   }
   function describePage(tok) {
     const [h, a] = String(tok || "").split("/");
-    if (h === "p") { const p = app().ALL.find((x) => x.id === a); return p ? `W${p.week} · ${p.title}` : ""; }
+    if (h === "p") { const p = app().BY_ID[a]; return p ? `W${p.week} · ${p.title}` : ""; }
     if (h === "patterns") { const pt = a && (window.PATTERNS || []).find((x) => "pat-" + x.id === a); return "Code to Remember" + (pt ? " · " + pt.title : ""); }
     if (h === "visuals") { const v = a && (window.VISUALS || []).find((x) => x.id === a); return "Visualizations" + (v ? " · " + v.title : ""); }
-    return { roadmap: "Roadmap", review: "Review", group: "Group page" }[h] || "";
+    return h === "roadmap" ? "Roadmap" : h === "review" ? "Review" : h === "group" ? "Group page" : "";
   }
   async function ping() {
     if (!cloudCfg() || document.hidden) return;
@@ -231,8 +244,9 @@
   function onProgress() {
     paintChip();
     if (!cloudCfg()) return;
-    clearTimeout(saveTimer); saveTimer = setTimeout(cloudSave, 1500);
+    clearTimeout(saveTimer); saveTimer = setTimeout(() => flush(false), 1500);
   }
+  function flush(leaving) { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; cloudSave(leaving); } }
   function mergeDone(set) {
     const st = app().state; let added = 0;
     set.forEach((id) => { if (!st.done[id]) { st.done[id] = 1; added++; } });     // 1 = solved, but we don't know when
@@ -305,7 +319,7 @@
   }
   // most recent solve of each person (last 14 days)
   function feedHTML(members) {
-    const byId = Object.fromEntries(app().ALL.map((p) => [p.id, p]));
+    const byId = app().BY_ID;
     const since = Date.now() - 14 * 86400 * 1000;
     const rows = members.filter((m) => m.last && byId[m.last] && m.lastAt > since).sort((a, b) => b.lastAt - a.lastAt).slice(0, 8);
     return `<h2>Recent activity</h2>
@@ -381,7 +395,7 @@
     return true;
   }
   const toast = (s) => (window.PYDSA_toast ? window.PYDSA_toast(s) : null);
-  const copy = (txt, msg) => (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject(new Error("no clipboard"))).then(() => toast(msg), () => { prompt("Copy this:", txt); });
+  const copy = (txt, msg) => app().copyText(txt).then(() => toast(msg), () => { prompt("Copy this:", txt); });
 
   async function refreshCloud(loadMine) {
     if (!cloudCfg()) return;
@@ -413,7 +427,7 @@
       if (!validCode(c)) { toast("Access codes look like PYDS-XXXX-XXXX-XXXX"); return; }
       if (c === prof.code) { toast("That's already your code"); return; }
       if (!confirm(`Switch this device to ID ${fmtId(idOf(c))}? Progress already on this device is kept and merged.`)) return;
-      prof.code = c; prof.id = idOf(c); saveProf(); paintChip();
+      prof.code = c; myId = idOf(c); prof.stored = false; saveProf(); paintChip();
       toast(`Signed in as ${fmtId(prof.id)}`);
       if (cloudCfg()) refreshCloud(true); else render();
     }
@@ -449,14 +463,16 @@
   }
 
   let pageTimer = null;
+  // tell the group where you went, once you've stayed on a page for a few seconds
+  function moved() { clearTimeout(pageTimer); pageTimer = setTimeout(ping, 4000); }
   function boot() {
     paintChip();
     if (cloudCfg()) refreshCloud(true).then(() => ping());
     setInterval(() => tick(false), 10000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(true); });
-    // tell the group where you went, once you've stayed on a page for a few seconds
-    window.addEventListener("hashchange", () => { clearTimeout(pageTimer); pageTimer = setTimeout(ping, 4000); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) flush(true); else tick(true); });
+    window.addEventListener("pagehide", () => flush(true));
+    window.addEventListener("hashchange", moved);
   }
 
-  window.PYDSA_GROUP = { render, onProgress, handleJoin, boot, profile: () => prof, _tick: tick, _sha256: sha256hex, _idOf: idOf, _parse: parsePayload };
+  window.PYDSA_GROUP = { render, onProgress, handleJoin, boot, moved, profile: () => prof, _tick: tick, _sha256: sha256hex, _idOf: idOf, _parse: parsePayload };
 })();

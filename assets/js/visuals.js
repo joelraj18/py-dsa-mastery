@@ -24,7 +24,16 @@
   });
   const onText = (el, name, fn) => { let t; el.addEventListener("input", (e) => { if (e.target.dataset.text !== name) return; clearTimeout(t); t = setTimeout(() => fn(e.target.value), 200); }); };
   const text = (name, label, v, max = 14) => `<label class="chk">${esc(label)} <input class="vtext" data-text="${name}" value="${esc(v)}" maxlength="${max}" autocapitalize="off" autocomplete="off" spellcheck="false"></label>`;
-  const on = (el, attr, fn) => el.addEventListener("click", (e) => { const b = e.target.closest(`[data-${attr}]`); if (b) fn(b.dataset[attr], b); });
+  const on = (el, attr, fn) => {
+    el.addEventListener("click", (e) => { const b = e.target.closest(`[data-${attr}]`); if (b) fn(b.dataset[attr], b); });
+    // parts of an svg picture are buttons too: Enter or space, and the focus stays where it was after the picture is drawn again
+    el.addEventListener("keydown", (e) => {
+      const b = (e.key === "Enter" || e.key === " ") && e.target.closest(`g[data-${attr}]`); if (!b) return;
+      e.preventDefault(); const v = b.dataset[attr]; fn(v, b);
+      const next = $(`g[data-${attr}="${CSS.escape(v)}"]`, el) || $(`g[data-${attr}]`, el); if (next) next.focus();
+    });
+  };
+  const press = (attr, v, label) => `data-${attr}="${esc(v)}" tabindex="0" role="button" aria-label="${esc(label)}"`;
   const btn = (attr, v, t, cls = "") => `<button type="button" class="btn small ${cls}" data-${attr}="${esc(v)}">${esc(t)}</button>`;
   const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
   const num = (x) => Number(x).toLocaleString("en-US");
@@ -89,7 +98,7 @@
     return { pos, w: Math.max(0, n - 1) * gx, h: deep * gy };
   }
   // px, py: empty space around the picture. It may shrink to 72% on a phone before it starts to scroll
-  const svg = (w, h, body, px = 26, py = px) => `<div class="dv-scroll"><svg class="dv-svg" style="--w:${Math.round(w + 2 * px)}px" viewBox="${-px} ${-py} ${w + 2 * px} ${h + 2 * py}" width="${w + 2 * px}" height="${h + 2 * py}" aria-hidden="true">${body}</svg></div>`;
+  const svg = (w, h, body, px = 26, py = px) => `<div class="dv-scroll"><svg class="dv-svg" style="--w:${Math.round(w + 2 * px)}px" viewBox="${-px} ${-py} ${w + 2 * px} ${h + 2 * py}" width="${w + 2 * px}" height="${h + 2 * py}" ${/ role="button"/.test(body) ? 'role="group" aria-label="Picture. Its parts are buttons."' : 'aria-hidden="true"'}>${body}</svg></div>`;
   const node = (p, label, cls = "", o = {}) => { const wd = Math.max(30, String(label).length * 7.6 + 14); return `<g class="nd ${cls}" ${o.attr || ""}>${o.box ? `<rect x="${p.x - wd / 2}" y="${p.y - 14}" width="${wd}" height="28" rx="7"/>` : `<circle cx="${p.x}" cy="${p.y}" r="${o.r || 17}"/>`}<text x="${p.x}" y="${p.y + 4.5}">${esc(label)}</text></g>${o.sub ? `<text class="rv" style="text-anchor:middle" x="${p.x}" y="${p.y + (o.r || 17) + 14}">${esc(o.sub)}</text>` : ""}`; };
   const link = (a, b, cls = "") => `<path class="ln ${cls}" d="M${a.x} ${a.y}L${b.x} ${b.y}"/>`;
   // an arrow from a to b that starts and ends at the edge of circles of radius r; bend moves the middle sideways
@@ -100,7 +109,7 @@
   }
   const tag = (x, y, t) => { const w = t.length * 6.6 + 10; return `<g class="dv-tagg"><rect x="${x - w / 2}" y="${y - 8}" width="${w}" height="16" rx="4"/><text x="${x}" y="${y + 3.8}">${esc(t)}</text></g>`; };
 
-  const H = (window.PYDSA_VH = { $, esc, md, seg, onSeg, stepper, onStep, text, onText, on, btn, rnd, num, plural, row, bars, line, chips, tags, stack, queue, card, table, player, layout, binary, svg, node, link, arrow, tag });
+  const H = (window.PYDSA_VH = { $, esc, md, seg, onSeg, stepper, onStep, text, onText, on, press, btn, rnd, num, plural, row, bars, line, chips, tags, stack, queue, card, table, player, layout, binary, svg, node, link, arrow, tag });
 
   /* ================= Big-O ================= */
   V.push({

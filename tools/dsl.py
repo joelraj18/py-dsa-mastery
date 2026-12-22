@@ -18,10 +18,13 @@ class E:
         self.args, self.out, self.why = list(args), out, why
 
 
-def p(num, title, slug, diff, sig, *, tags, pats, task, idea, plan, traps, ex, edge, gen, ask, follow,
-      cmp="eq", big=None, show=None, viz="", brute=None, note=None, topic=None):
+def p(num, title, slug, diff, sig, *, tags, pats, task, limits, means, idea, plan, traps, ex, edge, gen, ask, follow,
+      cmp="eq", big=None, show=None, viz="", brute=None, note=None, topic=None, small=""):
     """One LeetCode problem.
     sig    "twoSum(nums:int[], target:int)->int[]" (types: see harness.py)
+    limits LeetCode's official limits ("constraints"), split by ";"
+    means  what the limits tell you about the speed you need
+    small  "at most 50 nodes": LeetCode's inputs are much smaller than our large one, so a slow solution passes there
     ex     LeetCode's examples, with the answers LeetCode gives
     edge   {"label": (args…)}: awkward inputs; the answers are computed and cross-checked
     gen    expression for a random small input (g = Gen, r = random); big: a large one for timing
@@ -31,7 +34,7 @@ def p(num, title, slug, diff, sig, *, tags, pats, task, idea, plan, traps, ex, e
     prob = {
         "id": f"lc{num}", "num": num, "title": title, "slug": slug, "diff": DIFF[diff], "sig": sig,
         "tags": [t.strip() for t in tags.split(",")], "patterns": pats.split(), "viz": viz.split(),
-        "task": squash(task), "idea": squash(idea), "plan": [squash(x) for x in plan], "traps": [squash(x) for x in traps],
+        "task": squash(task), "limits": [x.strip() for x in limits.split(";")], "means": squash(means), "small": small, "idea": squash(idea), "plan": [squash(x) for x in plan], "traps": [squash(x) for x in traps],
         "ex": ex, "edge": edge, "gen": gen, "big": big, "show": show, "cmp": cmp, "brute": brute, "note": note,
         "ask": [squash(x) for x in ask], "follow": [squash(x) for x in follow], "sols": [], "topic": topic or WEEKS[-1]["topic"],
     }

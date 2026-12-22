@@ -448,11 +448,14 @@
      SVG pictures: linked lists, trees, graphs, heaps, recursion trees
      ===================================================================== */
   const wOf = (s, px = 7.4, pad = 16) => Math.max(px < 6.5 ? 20 : 30, s.length * px + pad);
-  const svg = (w, h, body, C) => {
+  // `words`: what the picture shows, for screen readers
+  const svg = (w, h, body, C, words) => {
     if (C) C.add(0, 0, w, h);
     const b = (C && C.room) || [0, 0, w, h], x = Math.floor(b[0]), y = Math.floor(b[1]), W = Math.ceil(b[2]) - x, H = Math.ceil(b[3]) - y;
-    return `<svg class="dv-svg" viewBox="${x} ${y} ${W} ${H}" width="${W}" height="${H}" role="img">${body}</svg>`;
+    return `<svg class="dv-svg" viewBox="${x} ${y} ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(cut(words || "Picture", 600))}">${body}</svg>`;
   };
+  const listed = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const tagWords = (at, S) => Object.keys(at).filter((id) => S.heap[id]).map((id) => ` ${listed(at[id])} at ${cellText(S.heap[id][1], S.heap)}.`).join("");
   /* Long names, return values and the ∅ of a missing child can stick out of a picture. So the first time something
      is drawn, every step of the run is tried to see how much room it takes: C.add(x, y, w, h) reports a part.
      Nothing gets cut off, and the picture keeps its size from step to step. */
@@ -559,8 +562,14 @@
       nodes += `<g transform="translate(${x},${y})"><g class="nd${at[id] ? " at" : ""}${dim}${chain.has(+id) ? " done" : ""}${newH[id] ? " new" : ""}" data-k="n:${id}"><rect width="${W}" height="${HH}" rx="7"/><path d="M${W - 19} 0V${HH}" class="sep"/><text x="${(W - 19) / 2}" y="${HH / 2 + 4.5}">${esc(cellText(rec[1], S.heap, 5))}</text>${nx === null ? `<text class="nil" x="${W - 9.5}" y="${HH / 2 + 4.5}">∅</text>` : `<circle cx="${W - 9.5}" cy="${HH / 2}" r="2.6" class="dot"/>`}</g>${tags}</g>`;
     });
     const w = L.cols * (W + G) - G + 14, h = L.rows * rowH + 4;
+    const led = new Set(ids.map((id) => String(S.heap[id][2]))), read = new Set(), val = (id) => cellText(S.heap[id][1], S.heap, 12);
+    const chains = ids.filter((id) => !led.has(id)).concat(ids).map((id) => {
+      const xs = []; let c = id;
+      while (c !== null && S.heap[c] && !read.has(String(c))) { read.add(String(c)); xs.push(val(c)); c = S.heap[c][2]; }
+      return xs.length ? xs.join(" → ") + (c === null ? " → None" : S.heap[c] ? ` → back to ${val(c)}` : "") : "";
+    }).filter(Boolean);
     const nul = none.length ? `<div class="dv-none">${none.map((n) => `<span><code>${esc(n)}</code> = None</span>`).join("")}</div>` : "";
-    return card("linked list", svg(w, h, arrowDefs + lines + nodes, C) + nul, { s: "llist", sub: "∅ = next is None", cls: "wide" });
+    return card("linked list", svg(w, h, arrowDefs + lines + nodes, C, `${chains.length > 1 ? "Linked lists" : "Linked list"}: ${chains.join("; ")}.${tagWords(at, S)}`) + nul, { s: "llist", sub: "∅ = next is None", cls: "wide" });
   }
 
   /* ---- binary trees ---- */
@@ -620,7 +629,9 @@
     }
     const w = Math.max(120, 48 + Math.max(0, T.w - 1) * DX + 30), h = 38 + T.d * DY + 42;
     const nul = none.length && !ghost ? `<div class="dv-none">${none.map((n) => `<span><code>${esc(n)}</code> = None</span>`).join("")}</div>` : "";
-    return card("tree", svg(w, h, lines + nodes, C) + nul, { s: "tree", sub: calls.length ? "↩ = what the call returned" : "" });
+    const val = (id) => cellText(S.heap[id][1], S.heap, 6), kid = (id, k, side) => (S.heap[id][k] !== null && S.heap[S.heap[id][k]] ? `${side} ${val(S.heap[id][k])}` : "");
+    const words = `${roots.length > 1 ? "Trees" : "Tree"} with the root ${listed(roots.map(val))}.` + ids.filter((id) => T.at[id]).map((id) => { const k = [kid(id, 2, "left"), kid(id, 3, "right")].filter(Boolean); return k.length ? ` Under ${val(id)}: ${k.join(", ")}.` : ""; }).join("") + tagWords(tags, S);
+    return card("tree", svg(w, h, lines + nodes, C, words) + nul, { s: "tree", sub: calls.length ? "↩ = what the call returned" : "" });
   }
 
   /* ---- graphs from an adjacency list / matrix / edges ---- */
@@ -709,8 +720,12 @@
       if (has) C.add(x + ox - bw / 2 - 2, y + oy - 10, bw + 4, 20);
       nodes += `<g transform="translate(${x},${y})"><g class="nd c${cur.has(k) ? " at" : ""}${vis.has(k) ? " seen" : ""}${q.has(k) ? " wait" : ""}" data-k="g:${esc(k)}"><circle r="17"/><text y="4.5">${esc(cellText(a, S.heap, 5))}</text></g>${tg}${has ? `<g class="bd" transform="translate(${ox},${oy})"><rect x="${-bw / 2}" y="-8" width="${bw}" height="16" rx="8"/><text y="4">${esc(txt(b))}</text></g>` : ""}</g>`;
     });
+    const nm = (a) => cellText(a, S.heap, 8), own = (set) => G.N.filter((a) => set.has(J(a))).map(nm), said = new Set();
+    const ways = E.filter(([a, b]) => { const id = it.dir ? J([a, b]) : J([a, b].map(J).sort()); return said.has(id) ? false : said.add(id); }).map(([a, b, w]) => `${nm(a)} ${it.dir ? "→" : "–"} ${nm(b)}${w === undefined ? "" : ` (${txt(w)})`}`);
+    const words = `Graph with the nodes ${listed(G.N.map(nm))}. Edges: ${ways.join(", ") || "none"}.` + Object.keys(curs).map((k) => ` ${listed(curs[k])} at ${nm(JSON.parse(k))}.`).join("")
+      + (vis.size ? ` In ${it.vis}: ${listed(own(vis))}.` : "") + (q.size ? ` In ${it.q}: ${listed(own(q))}.` : "") + (badge ? ` ${it.badge}: ${G.N.filter((a) => bOf(a) !== null && bOf(a) !== undefined).map((a) => `${nm(a)} = ${txt(bOf(a))}`).join(", ")}.` : "");
     const leg = [it.badge && `badge = ${it.badge}`, it.vis && `filled = in ${it.vis}`, it.q && `dashed = in ${it.q}`].filter(Boolean).join(" · ");
-    return card(it.label ? esc(it.label) : "graph", svg(G.w, G.h, arrowDefs + lines + nodes, C), { s: "graph" + e.name, sub: esc(leg) });
+    return card(it.label ? esc(it.label) : "graph", svg(G.w, G.h, arrowDefs + lines + nodes, C, words), { s: "graph" + e.name, sub: esc(leg) });
   }
 
   /* ---- graph made of Node objects (Clone Graph): originals left, copies right ---- */
@@ -732,7 +747,9 @@
     ids.forEach((id) => { if (!pos[id]) return; const [x, y] = pos[id];
       const tg = nameTags(C, tags[id], x, y, 34);
       nodes += `<g transform="translate(${x},${y})"><g class="nd c${tags[id] ? " at" : ""}${orig.has(id) ? "" : " copy"}${newH[id] ? " new" : ""}" data-k="n:${id}"><circle r="17"/><text y="4.5">${esc(cellText(S.heap[id][1], S.heap, 4))}</text></g>${tg}</g>`; });
-    return card("graph", svg(410, 192, `${arrowDefs}<text class="sub" x="100" y="188">original</text><text class="sub" x="310" y="188">copy</text>` + lines + nodes, C), { s: "gnodes" });
+    const near = (list) => list.filter((id) => S.heap[id]).map((id) => `${cellText(S.heap[id][1], S.heap, 4)} next to ${listed(S.heap[id][2].filter((k) => S.heap[k]).map((k) => cellText(S.heap[k][1], S.heap, 4))) || "nothing"}`).join("; ");
+    const words = `Original graph: ${near(A)}. Copy: ${near(B) || "nothing yet"}.${tagWords(tags, S)}`;
+    return card("graph", svg(410, 192, `${arrowDefs}<text class="sub" x="100" y="188">original</text><text class="sub" x="310" y="188">copy</text>` + lines + nodes, C, words), { s: "gnodes" });
   }
 
   /* ---- a heap: the list and the tree it stands for ---- */
@@ -750,7 +767,7 @@
       if (i) { const [px, py] = spot((i - 1) >> 1); lines += `<path d="M${px} ${py}L${x} ${y}" class="ln tr"/>`; }
       nodes += `<g transform="translate(${x - bw / 2},${y - 13})"><g class="nd${i ? "" : " at"}${oldK.length && !oldK.includes(keys[i]) ? " new" : ""}" data-k="${esc(e.name)}:${keys[i] || i}"><rect width="${bw}" height="26" rx="13"/><text x="${bw / 2}" y="17.5">${esc(lab[i])}</text></g></g>`;
     }
-    return card(cap(e.name, e.it), svg(W, 36 + D * 48 + 2, lines + nodes), { s: e.name, sub: "heap: smallest on top" });
+    return card(cap(e.name, e.it), svg(W, 36 + D * 48 + 2, lines + nodes, null, `Heap, smallest first: ${lab.join(", ")}.`), { s: e.name, sub: "heap: smallest on top" });
   }
   const itemPlain = (C, it, x) => { if (it.of && isNum(x)) { const xs = items(get(C.S, it.of)); if (xs) return `${x}: ${cellText(xs[x], C.S.heap)}`; } return cellText(x, C.S.heap, 20); };
 
@@ -789,8 +806,9 @@
       if (L.at[c[0]]) { const [px, pd] = L.at[c[0]]; lines += `<path d="M${px} ${16 + pd * DY + 11}L${x} ${y - 11}" class="ln tr${on.has(i) ? " on" : ""}"/>`; }
       nodes += `<g transform="translate(${x - w / 2},${y - 11})"><g class="nd call${i === S.f ? " at" : on.has(i) ? " path" : fin ? " fin" : ""}${c[3] === S.i ? " new" : ""}" data-k="c:${i}" ${i === S.f ? 'data-here="1"' : ""}><rect width="${w}" height="22" rx="6"/><text x="${w / 2}" y="15">${esc(c[2] || "( )")}</text></g>${rv ? `<text class="rv" x="${w / 2}" y="34">${esc(rv)}</text>` : ""}</g>`;
     });
-    const fn = tr.calls[L.show[L.show.length - 1]][1];
-    return card(`calls to <code>${esc(fn)}</code>`, svg(Math.max(140, L.w), 16 + L.d * DY + 34, lines + nodes, C), { s: "calls", sub: "recursion tree", cls: "wide" });
+    const fn = tr.calls[L.show[L.show.length - 1]][1], arg = (f) => `(${(tr.calls[f][2] || "").replace(/^\(|\)$/g, "").trim()})`, wait = S.stack.filter((f) => f !== S.f && L.at[f]);
+    const words = `Recursion tree, ${L.show.filter((i) => tr.calls[i][3] <= S.i).length} calls so far.${L.at[S.f] ? ` Now in ${fn}${arg(S.f)}.` : ""}${wait.length ? ` Waiting: ${listed(wait.map((f) => fn + arg(f)))}.` : ""}`;
+    return card(`calls to <code>${esc(fn)}</code>`, svg(Math.max(140, L.w), 16 + L.d * DY + 34, lines + nodes, C, words), { s: "calls", sub: "recursion tree", cls: "wide" });
   }
 
   /* ---- plain variables ---- */
@@ -861,7 +879,8 @@
     if (!n) { el.innerHTML = `<div class="lab-note">Nothing to step through.</div>`; return { destroy() {} }; }
     const lines = o.code.replace(/\s+$/, "").split("\n"), ran = new Set(tr.steps.map((s) => s.l));
     const html = hl(lines.join("\n")).split("\n");
-    let cur = 0, timer = null, speed = +(root.localStorage && localStorage.getItem("pydsa.speed")) || 1;
+    let cur = 0, timer = null, speed = 1;
+    try { speed = +localStorage.getItem("pydsa.speed") || 1; } catch (e) { /* storage is blocked */ }
     el.innerHTML = `
       ${marks.length > 1 ? `<div class="sx-pipe dv-marks" role="group" aria-label="Jump to a part of the run">${marks.map((m, k) => `<button class="lab-chip" data-mark="${k}" title="Step ${m[0] + 1}">${esc(m[1])}</button>`).join("")}</div>` : ""}
       <div class="lab-stage dv-stage">
@@ -906,7 +925,7 @@
       note.innerHTML = `${st.c === undefined ? "" : `<span class="dv-tf ${st.c ? "t" : "f"}">${st.c ? "yes" : "no"}</span>`}${md(st.n || "")}${end}`;
       note.classList.toggle("err", st.k === "e");
       el.querySelector(".lab-step").textContent = `Step ${i + 1} of ${n}`;
-      scrub.value = i;
+      scrub.value = i; scrub.setAttribute("aria-valuetext", `Step ${i + 1} of ${n}`);
       const waiting = new Set((tr.calls && tr.calls.length ? S.stack.slice(1) : []).map((f) => tr.calls[f][6]).filter(Boolean));
       cls.forEach((c, k) => { c.classList.toggle("on", k + 1 === st.l); c.classList.toggle("wait", k + 1 !== st.l && waiting.has(k + 1)); });
       const on = cls[st.l - 1];

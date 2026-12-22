@@ -190,7 +190,11 @@
   async function record({ maxSec = 120, onAuto } = {}) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("This browser can't record audio.");
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    try { return listen(stream, maxSec, onAuto); } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e; } // never leave the microphone on
+  }
+  function listen(stream, maxSec, onAuto) {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") ctx.resume().catch(() => { /* only the level bar stays still */ });
     const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
     an.fftSize = 512; src.connect(an);
     const buf = new Uint8Array(an.fftSize);

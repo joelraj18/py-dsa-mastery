@@ -6,6 +6,8 @@ week(6, "Linked lists, recursion & backtracking", "Trust the recursive call, wri
 p(19, "Remove Nth Node From End of List", "remove-nth-node-from-end-of-list", "M", "removeNthFromEnd(head:list, n:int)->list",
   tags="linked list, two pointers", pats="nth-gap dummy-tail",
   task="Remove the `n`-th node counted from the **end** of the list, and return the first node.",
+  limits="1 to 30 nodes; 0 ≤ val ≤ 100; `n` is at most the number of nodes",
+  means="Only 30 nodes, so anything passes. The follow-up on LeetCode asks for one pass.", small="at most 30 nodes",
   idea="Send one pointer `n` steps ahead, then move both together. When the first reaches the end, the second is just before the node to remove.",
   plan=["Put a dummy node in front of the list.", "Move `fast` n steps ahead of `slow`.", "Move both until `fast` is at the last node.", "Skip one node: `slow.next = slow.next.next`. Return `dummy.next`."],
   traps=["Without a dummy node, removing the **first** node needs special code.",
@@ -46,6 +48,8 @@ class Solution:
 p(234, "Palindrome Linked List", "palindrome-linked-list", "E", "isPalindrome(head:list)->bool",
   tags="linked list, two pointers", pats="fast-slow reverse-list",
   task="Return `True` if the values of the list read the same forwards and backwards. Try to use O(1) extra memory.",
+  limits="1 to 100,000 nodes; 0 ≤ val ≤ 9",
+  means="Copying the values into a list is fast enough. The follow-up on LeetCode asks for O(1) memory.",
   idea="You can't walk backwards in a linked list. So find the middle, reverse the second half, and compare the two halves from the outside in.",
   plan=["Find the middle with a slow and a fast pointer.", "Reverse the list from the middle on.", "Compare the first half with the reversed half, node by node.", "Any difference: False."],
   traps=["Loop while the **reversed half** has nodes. The first half may be one node longer.",
@@ -88,6 +92,8 @@ class Solution:
 p(2, "Add Two Numbers", "add-two-numbers", "M", "addTwoNumbers(l1:list, l2:list)->list",
   tags="linked list, math", pats="add-carry dummy-tail",
   task="Two numbers are stored as linked lists with the digits **reversed** (342 is 2 → 4 → 3). Add them and return the sum in the same form.",
+  limits="1 to 100 nodes in each list; 0 ≤ val ≤ 9; no leading zeros, except for the number 0",
+  means="Up to 100 digits: too big for a normal 64-bit integer. That's why you add digit by digit. (Python's integers can grow, but interviewers want the digits.)", small="at most 100 digits",
   idea="Add like on paper, from the last digit to the first. The lists already start with the last digit, so go through both together and carry the 1.",
   plan=["Dummy node, `tail`, and `carry = 0`.", "While a list has digits **or** there's a carry: add both digits and the carry.", "New node: `total % 10`. New carry: `total // 10`.", "Return `dummy.next`."],
   traps=["Keep going while there's a carry: 5 + 5 = 10 needs an extra node.",
@@ -138,6 +144,8 @@ class Solution:
 p(509, "Fibonacci Number", "fibonacci-number", "E", "fib(n:int)->int", topic="Recursion & backtracking",
   tags="recursion, dynamic programming, math", pats="recursion memo dp-line",
   task="Return the n-th Fibonacci number: 0, 1, 1, 2, 3, 5, 8, … Each number is the sum of the two before it, with `fib(0) = 0` and `fib(1) = 1`.",
+  limits="0 ≤ n ≤ 30",
+  means="Even plain recursion passes: fib(30) makes 2.7 million calls. But fib(50) would make 40 billion.",
   idea="The definition is already a recursive function. But plain recursion works the same values out again and again. Store each result the first time (a **memo**), and every value is computed once.",
   plan=["Stopping case: `fib(0) = 0`, `fib(1) = 1`.", "Otherwise `fib(n) = fib(n - 1) + fib(n - 2)`.", "Save each result in a map, and look there first.", "Or go from the bottom up with two variables."],
   traps=["Plain recursion takes about 1.6ⁿ calls. For n = 40 that's over 300 million.",
@@ -177,6 +185,8 @@ class Solution:
 p(50, "Pow(x, n)", "powx-n", "M", "myPow(x:float, n:int)->float", cmp="float", topic="Recursion & backtracking",
   tags="recursion, math, divide and conquer", pats="fast-pow recursion",
   task="Calculate `x` to the power `n`, without `**`. `n` can be negative and as large as 2³¹.",
+  limits="-100 < x < 100; -2³¹ ≤ n ≤ 2³¹ - 1; x ≠ 0 or n > 0; -10⁴ ≤ xⁿ ≤ 10⁴",
+  means="`n` can be 2 billion: far too many steps for a loop. Halving it takes about 31.",
   idea="`x¹⁰ = x⁵ · x⁵`. So work out half the power once and square it. Each step halves `n`, so even two billion takes only about 31 steps.",
   plan=["Negative `n`: calculate `1 / x^(-n)`.", "`n == 0`: the answer is 1.", "`half = pow(x, n // 2)`.", "Return `half * half`, times one more `x` if `n` is odd."],
   traps=["Call the recursion **once** and square the result. Calling it twice is O(n) again.",
@@ -216,6 +226,8 @@ class Solution:
 p(78, "Subsets", "subsets", "M", "subsets(nums:int[])->int[][]", cmp="groups", topic="Recursion & backtracking",
   tags="array, backtracking, bit manipulation", pats="bt-subsets",
   task="All numbers in `nums` are different. Return every possible subset, including the empty one, in any order.",
+  limits="1 ≤ len(nums) ≤ 10; -10 ≤ nums[i] ≤ 10; all different",
+  means="At most 2¹⁰ = 1,024 subsets, so you can build them all.",
   idea="Build a subset step by step. At every point the current `path` is itself a valid subset, so save it. Then try adding each of the numbers that come **after** the last one.",
   plan=["`go(start)`: save a copy of `path`.", "For each index from `start` on: add the number.", "Call `go(i + 1)`, so numbers are never used twice or in another order.", "Remove the number again (undo)."],
   traps=["Save a **copy**: `path[:]`. Otherwise every result is the same list, and it ends up empty.",
@@ -266,6 +278,8 @@ class Solution:
 p(46, "Permutations", "permutations", "M", "permute(nums:int[])->int[][]", cmp="set", topic="Recursion & backtracking",
   tags="array, backtracking", pats="bt-perms",
   task="All numbers in `nums` are different. Return every possible order of them.",
+  limits="1 ≤ len(nums) ≤ 6; -10 ≤ nums[i] ≤ 10; all different",
+  means="At most 6! = 720 orders, so you can build them all.",
   idea="Fill the positions one by one. At each position, try every number that hasn't been used yet. When all positions are full, save the order.",
   plan=["If the path has every number, save a copy.", "Otherwise loop over **all** numbers.", "Skip the ones already in the path.", "Choose, call again, undo."],
   traps=["Order matters here, so loop from the beginning each time, not from `start`.",
@@ -314,6 +328,8 @@ class Solution:
 p(77, "Combinations", "combinations", "M", "combine(n:int, k:int)->int[][]", cmp="groups", topic="Recursion & backtracking",
   tags="backtracking", pats="bt-subsets",
   task="Return every way to choose `k` different numbers from 1 to `n`. Order doesn't matter: `[1, 2]` and `[2, 1]` are the same.",
+  limits="1 ≤ k ≤ n ≤ 20",
+  means="At most 184,756 results (n = 20, k = 10). You have to build every one of them anyway.",
   idea="The same as Subsets, but only save a path when it has `k` numbers. Always continue with **larger** numbers, so each combination appears once. Stop early if there aren't enough numbers left.",
   plan=["If the path has `k` numbers, save it and return.", "Loop from `start` to the last number that still leaves enough.", "Choose, `go(i + 1)`, undo."],
   traps=["Continue from `i + 1`. Starting from 1 again gives `[2, 1]` as well.",
@@ -323,7 +339,7 @@ p(77, "Combinations", "combinations", "M", "combine(n:int, k:int)->int[][]", cmp
   edge={"choose all": (3, 3), "choose one": (4, 1), "one number": (1, 1), "a longer path": (5, 4)},
   gen="(lambda n: [n, g.int(1, n)])(g.int(1, 6))", big="[14, 7]", show={"Example 1": (4, 2)},
   ask=["Does the order inside a combination matter?", "Can k be larger than n?", "Can k be 0?"],
-  follow=["Combinations that add up to a target. (LeetCode 39 and 216.)", "Only count them. (Pascal's triangle, or `math.comb`.)", "How much does the early stop save?"])
+  follow=["Combinations that add up to a target. (LeetCode 39 and LeetCode 216.)", "Only count them. (Pascal's triangle, or `math.comb`.)", "How much does the early stop save?"])
 sol("Backtracking, stop early", "O(k · C(n, k))", "O(k)", '''
 class Solution:
     def combine(self, n: int, k: int) -> List[List[int]]:
@@ -361,6 +377,8 @@ class Solution:
 p(39, "Combination Sum", "combination-sum", "M", "combinationSum(candidates:int[], target:int)->int[][]", cmp="groups", topic="Recursion & backtracking",
   tags="array, backtracking", pats="bt-subsets",
   task="Return every combination of `candidates` that adds up to `target`. Each number may be used as often as you like. The numbers are different and positive.",
+  limits="1 ≤ len(candidates) ≤ 30; 2 ≤ candidates[i] ≤ 40; 1 ≤ target ≤ 40; all different",
+  means="LeetCode promises fewer than 150 results, so a search that stops early is fast enough.",
   idea="Backtracking again. Because a number may be used again, continue from the **same** index instead of the next one. Keep track of what's still missing, and stop as soon as a number is too big.",
   plan=["Sort the candidates.", "`go(start, left)`: if `left` is 0, save the path.", "Loop from `start`. If a number is bigger than `left`, stop the loop.", "Choose it, call `go(i, left - number)`, undo."],
   traps=["Pass `i`, not `i + 1`: the same number may be used again.",
@@ -370,7 +388,7 @@ p(39, "Combination Sum", "combination-sum", "M", "combinationSum(candidates:int[
   edge={"not possible": ([5, 6], 4), "one number, used often": ([3], 9), "exactly one number": ([4, 9], 9), "not sorted": ([7, 3, 2], 7)},
   gen="[g.uniq(1, 4, 2, 9), g.int(1, 13)]", big="[[2, 3, 5, 7, 11], 40]", show={"Example 1": ([2, 3, 6, 7], 7)},
   ask=["May I use a number more than once?", "Are the numbers different and positive?", "Does the order matter?"],
-  follow=["Each number may be used only once, and the input may have repeats. (LeetCode 40.)", "Only count the ways. (Dynamic programming: LeetCode 377 and 518.)", "What would a 0 in the candidates do?"])
+  follow=["Each number may be used only once, and the input may have repeats. (LeetCode 40.)", "Only count the ways. (Dynamic programming: LeetCode 377 and LeetCode 518.)", "What would a 0 in the candidates do?"])
 sol("Backtracking", "O(n^(t/m))", "O(t/m)", '''
 class Solution:
     def combinationSum(self, candidates: List[int], target: int) -> List[List[int]]:
@@ -405,6 +423,8 @@ class Solution:
 p(17, "Letter Combinations of a Phone Number", "letter-combinations-of-a-phone-number", "M", "letterCombinations(digits:str)->str[]", cmp="set", topic="Recursion & backtracking",
   tags="string, backtracking, hash map", pats="bt-product",
   task="On a phone keypad 2 is abc, 3 is def, … 9 is wxyz. Return every word the `digits` could stand for.",
+  limits="1 ≤ len(digits) ≤ 4; digits from 2 to 9",
+  means="At most 4⁴ = 256 results, so you can build them all.",
   idea="One position per digit. For each digit try each of its letters, then go on to the next digit. When all digits are used, the word is complete.",
   plan=["Map each digit to its letters.", "If the path is as long as `digits`, save it.", "For each letter of the next digit: choose, call again, undo."],
   traps=["LeetCode always gives you at least one digit. If the input could be empty, the answer would be `[]`, not `[\"\"]`: that's what the first check is for.",
