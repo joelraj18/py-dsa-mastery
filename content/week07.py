@@ -289,7 +289,7 @@ p(236, "Lowest Common Ancestor of a Binary Tree", "lowest-common-ancestor-of-a-b
          "In a binary search tree there's an easier way: compare the values and go left or right. (LeetCode 235.)"],
   ex=[E([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4], 5, 1, out=3), E([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4], 5, 4, out=5, why="a node counts as its own ancestor"), E([1, 2], 1, 2, out=1)],
   edge={"one is above the other": ([1, 2, None, 3], 2, 3), "brothers": ([1, 2, 3], 2, 3), "far apart": ([1, 2, 3, 4, 5, 6, 7], 4, 7), "both on the left": ([1, 2, 3, 4, 5], 4, 5)},
-  gen="(lambda t: [t, *r.sample([x for x in t if x is not None], 2)])(g.tree(2, 9, 0, 30, True))", big="[list(range(4000)), 3999, 2500]",
+  gen="(lambda t: [t, *r.sample([x for x in t if x is not None], 2)])(g.tree(2, 9, 0, 30, True))", big="[list(range(4000)), 4000 - 1, 2500]",
   show={"Example 1": ([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4], 5, 1), "Example 2": ([3, 5, 1, 6, 2], 5, 2)},
   ask=["Do both nodes always exist?", "Can a node be its own ancestor? (Yes.)", "Are the values unique?"],
   follow=["What if one of them may be missing? (LeetCode 1644.)", "It's a binary search tree. (LeetCode 235.)", "Nodes have a link to their parent. (Like the intersection of two lists: LeetCode 1650.)"])
@@ -375,7 +375,7 @@ p(701, "Insert into a Binary Search Tree", "insert-into-a-binary-search-tree", "
          "In the loop version, stop at the **parent** of the empty place, not at None."],
   ex=[E([4, 2, 7, 1, 3], 5, out=[4, 2, 7, 1, 3, 5]), E([40, 20, 60, 10, 30, 50, 70], 25, out=[40, 20, 60, 10, 30, 50, 70, None, None, 25])],
   edge={"empty tree": ([], 5), "smallest value": ([4, 2, 7], 1), "biggest value": ([4, 2, 7], 9), "one node": ([1], 2)},
-  gen="(lambda t, v: [t, v] if v not in t else None)(g.bst(0, 8, 0, 20), g.int(0, 20))", big="[[v * 2 for v in g.full_bst(12)], 77]", show={"Example 1": ([4, 2, 7, 1, 3], 5), "biggest value": ([4, 2, 7], 9)},
+  gen="(lambda t, v: [t, v] if v not in t else None)(g.bst(0, 8, 0, 20), g.int(0, 20))", big="[[v * 2 for v in g.full_bst(12)], 2 * 11 + 1]", show={"Example 1": ([4, 2, 7, 1, 3], 5), "biggest value": ([4, 2, 7], 9)},
   ask=["Can the value already be in the tree?", "Does the tree have to stay balanced?", "Can the tree be empty?"],
   follow=["Delete a value. (Harder: LeetCode 450.)", "Inserting sorted values gives a chain. How do real libraries avoid that? (Self-balancing trees.)", "Search for a value. (The same walk: LeetCode 700.)"])
 sol("Recursion", "O(h)", "O(h)", '''

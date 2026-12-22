@@ -7,7 +7,8 @@
 
 For every solution it runs LeetCode's examples (against LeetCode's answers), the
 edge cases and a few hundred random inputs (all solutions must agree), and
-records the step-through traces. Any disagreement stops the build.
+records the step-through traces. It also makes the coach's puzzles (the solution
+with one planted bug, each proven wrong on a test). Any disagreement stops the build.
 """
 import ast
 import importlib
@@ -21,6 +22,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(ROOT / "assets/py"), str(ROOT / "tools"), str(ROOT / "content")]
+import coach as C    # noqa: E402
 import dsl          # noqa: E402
 import harness as H  # noqa: E402
 
@@ -116,6 +118,25 @@ def traces(prob):
     return shows, out
 
 
+def coaching(prob):
+    """The coach's material: techniques per solution, fill-in-the-blank code, bug puzzles."""
+    for s in prob["sols"]:
+        s["tech"] = sorted(C.techniques(s["clean"]))
+        for w in C.lint(s["clean"], prob["sig"]):
+            fail(prob, f"[{s['label']}] the coach would warn about our own code: line {w['line']}: {w['msg']}")
+        if not C.read(s["clean"], prob["sig"]):
+            fail(prob, f"[{s['label']}] can't be read out")
+    code, sig = prob["sols"][0]["clean"], H.parse_sig(prob["sig"])
+    bugs = C.find_bugs(code, prob["sig"], prob["cmp"], [{"args": e.args, "out": e.out} for e in prob["ex"]], prob["edges"], prob["gen"])
+    for b in bugs:                              # run each puzzle once more, exactly as the page will show it
+        r = C.limited(H.load(C.plant(code, b)), sig, b["args"], 60_000)
+        if C.good(r, b["want"], prob["cmp"], b["args"]) or json.dumps(r.get("out")) != json.dumps(b.get("got")) or ("endless" in r) != ("endless" in b):
+            fail(prob, f"puzzle {b['what']!r} gave {r}")
+    if not bugs:
+        fail(prob, "no bug puzzle found")
+    return {"skel": C.skeleton(code), "bugs": bugs}
+
+
 def pictures(prob):
     """The input of each example as a picture, drawn like the first solution draws it."""
     sig = H.parse_sig(prob["sig"])
@@ -195,12 +216,13 @@ def one(i):
     try:
         check(prob)
         shows, trs = traces(prob)
+        extra = coaching(prob)
     except Exception as e:
-        return i, [m for _, m in problems_with] + [f"{type(e).__name__}: {e}"], [], 0, ""
+        return i, [m for _, m in problems_with] + [f"{type(e).__name__}: {e}"], [], 0, "", 0
     data = {"ex": [{"args": e.args, "out": e.out, "why": e.why} for e in prob["ex"]], "edge": prob["edges"], "pics": pictures(prob),
-            "gen": prob["gen"], "big": prob["big"], "notes": [s["notes"] for s in prob["sols"]], "shows": shows, "traces": trs}
+            "gen": prob["gen"], "big": prob["big"], "notes": [s["notes"] for s in prob["sols"]], "shows": shows, "traces": trs, **extra}
     text = f'(window.PYDSA_DATA=window.PYDSA_DATA||{{}})["{prob["id"]}"]={js(data)};\n'
-    return i, [m for _, m in problems_with], [len(t["steps"]) for row in trs for t in row], prob.get("bigms", "-"), text
+    return i, [m for _, m in problems_with], [len(t["steps"]) for row in trs for t in row], prob.get("bigms", "-"), text, len(extra["bugs"])
 
 
 def main():
@@ -209,21 +231,21 @@ def main():
     check_only = "--check" in argv
     for f in sorted((ROOT / "content").glob("week*.py")):
         importlib.import_module(f.stem)
-    t0, count, steps, size = time.time(), 0, 0, 0
+    t0, count, steps, size, puzzles = time.time(), 0, 0, 0, 0
     (ROOT / "assets/data").mkdir(exist_ok=True)
     for prob in dsl.PROBLEMS:
         for s in prob["sols"]:
             s["clean"], s["notes"] = H.split_notes(s["code"])
     todo = [i for i, prob in enumerate(dsl.PROBLEMS) if not only or prob["id"] in only]
     with multiprocessing.get_context("fork").Pool(min(len(todo) or 1, os.cpu_count() or 2)) as pool:
-        for i, bad, n, big, text in pool.imap_unordered(one, todo):
+        for i, bad, n, big, text, bugs in pool.imap_unordered(one, todo):
             prob = dsl.PROBLEMS[i]
             for msg in bad:
                 fail(prob, msg)
                 print(f"  ✗ {prob['id']} {prob['title']}: {msg}")
             if bad:
                 continue
-            count, steps, size = count + 1, steps + sum(n), size + len(text)
+            count, steps, size, puzzles = count + 1, steps + sum(n), size + len(text), puzzles + bugs
             if not check_only:
                 (ROOT / "assets/data" / f"{prob['id']}.js").write_text(text)
             if only:
@@ -240,7 +262,7 @@ def main():
                        "patterns": q["patterns"], **({"viz": q["viz"]} if q["viz"] else {}), "task": q["task"], "idea": q["idea"], "plan": q["plan"], "traps": q["traps"],
                        "sig": q["sig"], "params": [a for a, _ in sig["params"]], "cmp": q["cmp"], **({"note": q["note"]} if q["note"] else {}),
                        "starter": starter(q),
-                       "sols": [{"label": s["label"], "time": s["time"], "space": s["space"], "code": s["clean"], **({"view": s["view"]} if s["view"] else {}), **({"note": s["note"]} if s["note"] else {})} for s in q["sols"]],
+                       "sols": [{"label": s["label"], "time": s["time"], "space": s["space"], "code": s["clean"], "tech": sorted(C.techniques(s["clean"])), **({"view": s["view"]} if s["view"] else {}), **({"note": s["note"]} if s["note"] else {})} for s in q["sols"]],
                        "ask": q["ask"], "follow": q["follow"]})
         weeks.append({"n": w["n"], "title": w["title"], "goal": w["goal"], "topic": w["topic"], "problems": ps})
     if not check_only and not problems_with:
@@ -253,7 +275,7 @@ def main():
         src = {f.name: f.read_text() for f in sorted((ROOT / "assets/py").glob("*.py"))}
         (ROOT / "assets/js/py-src.js").write_text("/* Generated by tools/build.py from assets/py/*.py. Edit those files, not this one. */\nwindow.PYDSA_PYSRC=" + js(src) + ";\n")
     total = sum(len(w["problems"]) for w in weeks)
-    print(f"{count} problems checked, {total} in the roadmap, {steps} trace steps, {size // 1024} KB of traces, {time.time() - t0:.1f}s")
+    print(f"{count} problems checked, {total} in the roadmap, {steps} trace steps, {puzzles} bug puzzles, {size // 1024} KB of data, {time.time() - t0:.1f}s")
     if problems_with:
         ids = sorted({i for i, _ in problems_with})
         print(f"{len(ids)} problem(s) with errors: {' '.join(ids)}")

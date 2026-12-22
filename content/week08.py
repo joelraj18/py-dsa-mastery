@@ -340,7 +340,7 @@ p(994, "Rotting Oranges", "rotting-oranges", "M", "orangesRotting(grid:int[][])-
          "No fresh oranges at the start: the answer is 0."],
   ex=[E([[2, 1, 1], [1, 1, 0], [0, 1, 1]], out=4), E([[2, 1, 1], [0, 1, 1], [1, 0, 1]], out=-1, why="the orange at the bottom left is never reached"), E([[0, 2]], out=0)],
   edge={"nothing fresh": ([[0, 2]],), "nothing rotten": ([[1, 1]],), "empty grid": ([[0]],), "two starting points": ([[2, 1, 1, 1, 2]],), "one unreachable": ([[2, 0, 1]],)},
-  gen="[g.grid(1, 4, [0, 1, 1, 1, 2])]", big="[[[2] + [1] * 199] + [[1] * 200 for _ in range(150)]]", show={"small grid": ([[2, 1, 1], [0, 1, 0]],), "one unreachable": ([[2, 1], [0, 0], [1, 2]],)},
+  gen="[g.grid(1, 4, [0, 1, 1, 1, 2])]", big="[[[2 if i == j == 0 else 1 for j in range(200)] for i in range(150)]]", show={"small grid": ([[2, 1, 1], [0, 1, 0]],), "one unreachable": ([[2, 1], [0, 0], [1, 2]],)},
   brute='''
 class Solution:
     def orangesRotting(self, grid):

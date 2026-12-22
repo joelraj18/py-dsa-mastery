@@ -39,7 +39,9 @@ def release():
     """Take long chains apart one node at a time. Python's own clean-up is
     recursive and overflows the small stack it has in a browser."""
     for node in LIVE:
+        val = node.__dict__.get("val")
         node.__dict__.clear()
+        node.val = val if isinstance(val, (int, float, str)) else None      # error messages may still name it
     LIVE.clear()
 
 
