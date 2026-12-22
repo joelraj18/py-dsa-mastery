@@ -6,8 +6,9 @@ PROBLEMS = []
 DIFF = {"E": "Easy", "M": "Medium", "H": "Hard"}
 
 
-def week(n, title, goal, topic):
-    WEEKS.append({"n": n, "title": title, "goal": goal, "topic": topic, "problems": []})
+def week(n, title, goal, topic, short=None):
+    """short: a name of at most 20 letters for the list at the side"""
+    WEEKS.append({"n": n, "title": title, "short": short, "goal": goal, "topic": topic, "problems": []})
 
 
 class E:

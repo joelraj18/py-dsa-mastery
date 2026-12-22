@@ -1,7 +1,7 @@
 """Week 10: bits, greedy and maths, then revision."""
 from dsl import *
 
-week(10, "Bits, greedy, maths & revision", "Three last ideas, then go back: solve your weakest problems again without looking. Remembering is what makes it stick.", "Bits, greedy & maths")
+week(10, "Bits, greedy, maths & revision", "Three last ideas, then go back: solve your weakest problems again without looking. Remembering is what makes it stick.", "Bits, greedy & maths", short="Bits, greedy & maths")
 
 p(136, "Single Number", "single-number", "E", "singleNumber(nums:int[])->int",
   tags="array, bit manipulation", pats="xor",

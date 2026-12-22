@@ -92,6 +92,13 @@
   }
   window.PYDSA_toast = toast;
 
+  // the browser's clipboard only exists on https:// and localhost
+  function copyText(txt) {
+    if (navigator.clipboard) return navigator.clipboard.writeText(txt);
+    const a = document.createElement("textarea"); a.value = txt; a.style.cssText = "position:fixed;opacity:0"; document.body.append(a); a.select();
+    const ok = document.execCommand("copy"); a.remove();
+    return ok ? Promise.resolve() : Promise.reject(new Error("copy"));
+  }
   // blocks: [{label, code}]
   let codeSeq = 0;
   function codeBox(blocks, opts = {}) {
@@ -233,8 +240,8 @@
           <div>
             <div class="side-title">Weeks</div>
             <nav class="week-nav" aria-label="Weeks">${WEEKS.map((w) => `
-              <a href="#wk-${w.n}" data-weeklink="${w.n}">
-                <span class="wk-name">W${w.n} · ${esc(w.title)}</span>
+              <a href="#wk-${w.n}" data-weeklink="${w.n}" title="${esc(w.title)}">
+                <span class="wk-name">W${w.n} · ${esc(w.short || w.title)}</span>
                 <span class="wk-count" data-wkcount="${w.n}"></span>
                 <span class="wk-bar"><i data-wkbar="${w.n}"></i></span>
               </a>`).join("")}
@@ -634,9 +641,7 @@
     }
     if (t.dataset.copy) {
       const pre = $(`#${t.dataset.copy} pre:not([hidden])`);
-      const done = () => toast("Copied to clipboard");
-      if (navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(done, () => toast("Copy failed"));
-      else { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand("copy") ? done() : toast("Copy failed"); s.removeAllRanges(); }
+      copyText(pre.textContent).then(() => toast("Copied to clipboard"), () => toast("Copy failed"));
       return;
     }
     if (t.dataset.hint) {                       // only the key idea; the open tab stays as it is
@@ -727,7 +732,7 @@
 
   /* ---------------- boot ---------------- */
   window.PYDSA_APP = {
-    ALL, LC, WEEKS, state, save, BY_ID, PAT_BY_ID, VIZ_BY_ID, PAT2VIZ, toast, startTimer, minutes, label, solved, setDone,
+    ALL, LC, WEEKS, state, save, BY_ID, PAT_BY_ID, VIZ_BY_ID, PAT2VIZ, toast, startTimer, minutes, label, solved, setDone, copyText,
     refresh() { updateProgress(); if (rendered.roadmap && !$(".ptab-panel[data-panel='try']")) renderProblemLists(); if (!$("#view-review").hidden) renderReview(); },
     // only the small coach counters of the rows
     refreshCoach(id) { const b = document.querySelector(`#prob-${CSS.escape(id)} .coach-btn`); if (b) b.outerHTML = coachBtn(BY_ID[id]); },
@@ -743,6 +748,7 @@
     document.documentElement.style.setProperty("--tbh", (getComputedStyle(tb).position === "sticky" ? tb.offsetHeight : 0) + "px");
   };
   setTbh(); window.addEventListener("resize", setTbh);
+  if (window.ResizeObserver) new ResizeObserver(setTbh).observe($(".topbar"));
   if (GROUP) GROUP.boot();
   // arrow keys move between a problem's tabs
   document.addEventListener("keydown", (e) => {

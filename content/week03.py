@@ -1,7 +1,7 @@
 """Week 3: harder windows and strings."""
 from dsl import *
 
-week(3, "Sliding window & strings", "Track what a window still needs instead of re-checking it, use a deque for a moving maximum, and learn the standard string tools: scan, split, expand, parse.", "Strings")
+week(3, "Sliding window & strings", "Track what a window still needs instead of re-checking it, use a deque for a moving maximum, and learn the standard string tools: scan, split, expand, parse.", "Strings", short="Windows & strings")
 
 p(567, "Permutation in String", "permutation-in-string", "M", "checkInclusion(s1:str, s2:str)->bool", topic="Sliding window",
   tags="string, sliding window, counting", pats="fixed-window count-map",

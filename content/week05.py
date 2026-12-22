@@ -1,7 +1,7 @@
 """Week 5: stacks, queues and the first linked lists."""
 from dsl import *
 
-week(5, "Stacks, queues & linked lists", "Use a stack whenever the most recent item matters most, keep a stack in order to find the next bigger item, and move through linked lists with two or three pointers.", "Stacks & queues")
+week(5, "Stacks, queues & linked lists", "Use a stack whenever the most recent item matters most, keep a stack in order to find the next bigger item, and move through linked lists with two or three pointers.", "Stacks & queues", short="Stacks & linked lists")
 
 p(20, "Valid Parentheses", "valid-parentheses", "E", "isValid(s:str)->bool",
   tags="string, stack", pats="match-stack",

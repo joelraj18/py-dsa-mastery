@@ -1,7 +1,7 @@
 """Week 9: harder graphs and dynamic programming."""
 from dsl import *
 
-week(9, "Graphs & dynamic programming", "Order tasks and find cheapest paths, then learn the DP routine: what does one cell mean, which smaller cells does it need, and what are the first values?", "Dynamic programming")
+week(9, "Graphs & dynamic programming", "Order tasks and find cheapest paths, then learn the DP routine: what does one cell mean, which smaller cells does it need, and what are the first values?", "Dynamic programming", short="Graphs & DP")
 
 p(210, "Course Schedule II", "course-schedule-ii", "M", "findOrder(numCourses:int, prerequisites:int[][])->int[]", cmp="topo", topic="Graphs",
   tags="graph, topological sort", pats="topo-sort graph-colors",

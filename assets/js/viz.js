@@ -448,7 +448,28 @@
      SVG pictures: linked lists, trees, graphs, heaps, recursion trees
      ===================================================================== */
   const wOf = (s, px = 7.4, pad = 16) => Math.max(px < 6.5 ? 20 : 30, s.length * px + pad);
-  const svg = (w, h, body, cls = "") => `<svg class="dv-svg ${cls}" viewBox="0 0 ${Math.ceil(w)} ${Math.ceil(h)}" width="${Math.ceil(w)}" height="${Math.ceil(h)}" role="img">${body}</svg>`;
+  const svg = (w, h, body, C) => {
+    if (C) C.add(0, 0, w, h);
+    const b = (C && C.room) || [0, 0, w, h], x = Math.floor(b[0]), y = Math.floor(b[1]), W = Math.ceil(b[2]) - x, H = Math.ceil(b[3]) - y;
+    return `<svg class="dv-svg" viewBox="${x} ${y} ${W} ${H}" width="${W}" height="${H}" role="img">${body}</svg>`;
+  };
+  /* Long names, return values and the ∅ of a missing child can stick out of a picture. So the first time something
+     is drawn, every step of the run is tried to see how much room it takes: C.add(x, y, w, h) reports a part.
+     Nothing gets cut off, and the picture keeps its size from step to step. */
+  const fitted = (fn) => (C, e) => {
+    const F = (C.tr._room = C.tr._room || {}), key = `${e.kind} ${e.name} ${e.names || ""}`;
+    if (!F[key]) {
+      const b = F[key] = [0, 0, 0, 0];
+      const add = (x, y, w, h) => { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x + w); b[3] = Math.max(b[3], y + h); };
+      replay(C.tr).forEach((S, i) => { try { fn(Object.assign(stepOf(C.tr, i), { add }), e); } catch (err) { if (root.PYDSA_DEBUG) throw err; } });
+    }
+    return fn(Object.assign({}, C, { add() {}, room: F[key] }), e);
+  };
+  // the blue name tags above a node with its centre at (x, y)
+  const nameTags = (C, names, x, y, up, gap = 16, most = 16) => (names || []).map((n, i) => {
+    const t = cut(n, most), w = wOf(t, 6.6, 10); C.add(x - w / 2 - 2, y - up - gap * i - 2, w + 4, 19);
+    return `<g transform="translate(${-w / 2},${-up - gap * i})"><g class="dv-tagg" data-k="v:${esc(n)}">${t === n ? "" : `<title>${esc(n)}</title>`}<rect width="${w}" height="15" rx="4"/><text x="${w / 2}" y="11.5">${esc(t)}</text></g></g>`;
+  }).join("");
   const arrowDefs = `<defs><marker id="dvA" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" class="ah"/></marker><marker id="dvB" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" class="ah new"/></marker></defs>`;
 
   function nodeTags(S, names) {       // node id -> variable names pointing at it
@@ -534,12 +555,12 @@
         else d = `M${sx} ${sy}C${sx + 26} ${sy - 20} ${x2 + W / 2} ${y2 + HH + 34} ${x2 + W / 2} ${y2 + HH + 1}`;
         lines += `<path d="${d}" class="ln${fresh}${dim}" marker-end="url(#${fresh ? "dvB" : "dvA"})"/>`;
       }
-      const tags = (at[id] || []).map((n, k) => { const w = wOf(n, 6.6, 10); return `<g transform="translate(${W / 2 - w / 2},${-19 - 17 * k})"><g class="dv-tagg" data-k="v:${esc(n)}"><rect width="${w}" height="15" rx="4"/><text x="${w / 2}" y="11.5">${esc(n)}</text></g></g>`; }).join("");
+      const tags = at[id] ? `<g transform="translate(${W / 2},0)">${nameTags(C, at[id], x + W / 2, y, 19, 17, 12)}</g>` : "";
       nodes += `<g transform="translate(${x},${y})"><g class="nd${at[id] ? " at" : ""}${dim}${chain.has(+id) ? " done" : ""}${newH[id] ? " new" : ""}" data-k="n:${id}"><rect width="${W}" height="${HH}" rx="7"/><path d="M${W - 19} 0V${HH}" class="sep"/><text x="${(W - 19) / 2}" y="${HH / 2 + 4.5}">${esc(cellText(rec[1], S.heap, 5))}</text>${nx === null ? `<text class="nil" x="${W - 9.5}" y="${HH / 2 + 4.5}">∅</text>` : `<circle cx="${W - 9.5}" cy="${HH / 2}" r="2.6" class="dot"/>`}</g>${tags}</g>`;
     });
     const w = L.cols * (W + G) - G + 14, h = L.rows * rowH + 4;
     const nul = none.length ? `<div class="dv-none">${none.map((n) => `<span><code>${esc(n)}</code> = None</span>`).join("")}</div>` : "";
-    return card("linked list", svg(w, h, arrowDefs + lines + nodes) + nul, { s: "llist", sub: "∅ = next is None", cls: "wide" });
+    return card("linked list", svg(w, h, arrowDefs + lines + nodes, C) + nul, { s: "llist", sub: "∅ = next is None", cls: "wide" });
   }
 
   /* ---- binary trees ---- */
@@ -586,18 +607,20 @@
       if (!T.at[id]) return;
       const rec = S.heap[id], x = X(id), y = Y(id);
       [rec[2], rec[3]].forEach((k) => { if (k === null || !T.at[k]) return; const on = path.has(id) && path.has(String(k)); lines += `<path d="M${x} ${y}L${X(k)} ${Y(k)}" class="ln tr${on ? " on" : ""}${newH[id] ? " new" : ""}"/>`; });
-      const tg = (tags[id] || []).map((n, i) => { const w = wOf(n, 6.6, 10); return `<g transform="translate(${-w / 2},${-R - 17 - 16 * i})"><g class="dv-tagg" data-k="v:${esc(n)}"><rect width="${w}" height="15" rx="4"/><text x="${w / 2}" y="11.5">${esc(n)}</text></g></g>`; }).join("");
-      const rv = ret[id] !== undefined ? `<text class="rv" x="${R + 3}" y="${R + 8}">↩ ${esc(cut(txt(ret[id], S.heap), 9))}</text>` : "";
+      const tg = nameTags(C, tags[id], x, y, R + 17), rt = ret[id] !== undefined ? "↩ " + cut(txt(ret[id], S.heap), 9) : "";
+      if (rt) C.add(x + R + 3, y + R - 4, rt.length * 6.8 + 6, 16);
+      const rv = rt ? `<text class="rv" x="${R + 3}" y="${R + 8}">${esc(rt)}</text>` : "";
       nodes += `<g transform="translate(${x},${y})"><g class="nd c${tags[id] ? " at" : ""}${path.has(id) ? " path" : ""}${waiting.has(id) ? " wait" : ""}${seen.has(id) ? " seen" : ""}${newH[id] ? " new" : ""}" data-k="n:${id}"><circle r="${R}"/><text y="4.5">${esc(cellText(rec[1], S.heap, 4))}</text></g>${tg}${rv}</g>`;
     });
     if (ghost && T.at[ghost[0]]) {
       const gx = X(ghost[0]) + (ghost[1] === "left" ? -DX * 0.8 : DX * 0.8), gy = Y(ghost[0]) + DY * 0.72;
+      C.add(gx - 14, gy - 14, 28, 28);
       lines += `<path d="M${X(ghost[0])} ${Y(ghost[0])}L${gx} ${gy}" class="ln tr ghost"/>`;
       nodes += `<g transform="translate(${gx},${gy})"><g class="nd c at none"><circle r="11"/><text y="4">∅</text></g></g>`;
     }
     const w = Math.max(120, 48 + Math.max(0, T.w - 1) * DX + 30), h = 38 + T.d * DY + 42;
     const nul = none.length && !ghost ? `<div class="dv-none">${none.map((n) => `<span><code>${esc(n)}</code> = None</span>`).join("")}</div>` : "";
-    return card("tree", svg(w, h, lines + nodes) + nul, { s: "tree", sub: calls.length ? "↩ = what the call returned" : "" });
+    return card("tree", svg(w, h, lines + nodes, C) + nul, { s: "tree", sub: calls.length ? "↩ = what the call returned" : "" });
   }
 
   /* ---- graphs from an adjacency list / matrix / edges ---- */
@@ -682,11 +705,12 @@
     });
     G.N.forEach((a) => {
       const k = J(a), [x, y] = G.pos[k], b = bOf(a);
-      const tg = (curs[k] || []).map((n, i) => { const w = wOf(n, 6.6, 10); return `<g transform="translate(${-w / 2},${-34 - 16 * i})"><g class="dv-tagg" data-k="v:${esc(n)}"><rect width="${w}" height="15" rx="4"/><text x="${w / 2}" y="11.5">${esc(n)}</text></g></g>`; }).join("");
-      nodes += `<g transform="translate(${x},${y})"><g class="nd c${cur.has(k) ? " at" : ""}${vis.has(k) ? " seen" : ""}${q.has(k) ? " wait" : ""}" data-k="g:${esc(k)}"><circle r="17"/><text y="4.5">${esc(cellText(a, S.heap, 5))}</text></g>${tg}${b !== null && b !== undefined ? `<g class="bd" transform="translate(${(G.off[k] || [0, 26]).join(",")})"><rect x="${-wOf(txt(b), 6.4, 8) / 2}" y="-8" width="${wOf(txt(b), 6.4, 8)}" height="16" rx="8"/><text y="4">${esc(txt(b))}</text></g>` : ""}</g>`;
+      const tg = nameTags(C, curs[k], x, y, 34), has = b !== null && b !== undefined, [ox, oy] = G.off[k] || [0, 26], bw = has ? wOf(txt(b), 6.4, 8) : 0;
+      if (has) C.add(x + ox - bw / 2 - 2, y + oy - 10, bw + 4, 20);
+      nodes += `<g transform="translate(${x},${y})"><g class="nd c${cur.has(k) ? " at" : ""}${vis.has(k) ? " seen" : ""}${q.has(k) ? " wait" : ""}" data-k="g:${esc(k)}"><circle r="17"/><text y="4.5">${esc(cellText(a, S.heap, 5))}</text></g>${tg}${has ? `<g class="bd" transform="translate(${ox},${oy})"><rect x="${-bw / 2}" y="-8" width="${bw}" height="16" rx="8"/><text y="4">${esc(txt(b))}</text></g>` : ""}</g>`;
     });
     const leg = [it.badge && `badge = ${it.badge}`, it.vis && `filled = in ${it.vis}`, it.q && `dashed = in ${it.q}`].filter(Boolean).join(" · ");
-    return card(it.label ? esc(it.label) : "graph", svg(G.w, G.h, arrowDefs + lines + nodes), { s: "graph" + e.name, sub: esc(leg) });
+    return card(it.label ? esc(it.label) : "graph", svg(G.w, G.h, arrowDefs + lines + nodes, C), { s: "graph" + e.name, sub: esc(leg) });
   }
 
   /* ---- graph made of Node objects (Clone Graph): originals left, copies right ---- */
@@ -706,9 +730,9 @@
       const [x1, y1] = pos[id], [x2, y2] = pos[k], L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L * 17, uy = (y2 - y1) / L * 17;
       lines += `<path d="M${x1 + ux} ${y1 + uy}L${x2 - ux} ${y2 - uy}" class="ln${newH[id] || newH[k] ? " new" : ""}" ${both ? "" : `marker-end="url(#dvA)"`}/>`; }); });
     ids.forEach((id) => { if (!pos[id]) return; const [x, y] = pos[id];
-      const tg = (tags[id] || []).map((n, i) => { const w = wOf(n, 6.6, 10); return `<g transform="translate(${-w / 2},${-34 - 16 * i})"><g class="dv-tagg" data-k="v:${esc(n)}"><rect width="${w}" height="15" rx="4"/><text x="${w / 2}" y="11.5">${esc(n)}</text></g></g>`; }).join("");
+      const tg = nameTags(C, tags[id], x, y, 34);
       nodes += `<g transform="translate(${x},${y})"><g class="nd c${tags[id] ? " at" : ""}${orig.has(id) ? "" : " copy"}${newH[id] ? " new" : ""}" data-k="n:${id}"><circle r="17"/><text y="4.5">${esc(cellText(S.heap[id][1], S.heap, 4))}</text></g>${tg}</g>`; });
-    return card("graph", svg(410, 192, `${arrowDefs}<text class="sub" x="100" y="188">original</text><text class="sub" x="310" y="188">copy</text>` + lines + nodes), { s: "gnodes" });
+    return card("graph", svg(410, 192, `${arrowDefs}<text class="sub" x="100" y="188">original</text><text class="sub" x="310" y="188">copy</text>` + lines + nodes, C), { s: "gnodes" });
   }
 
   /* ---- a heap: the list and the tree it stands for ---- */
@@ -760,12 +784,13 @@
     L.show.forEach((i) => {
       const c = tr.calls[i]; if (c[3] > S.i) return;
       const [x, d] = L.at[i], y = 16 + d * DY, w = L.wOf(i), fin = c[4] !== null && c[4] <= S.i;
-      const rv = fin && c[5] !== null ? cut(txt(c[5], S.heap), 14) : "";
+      const rv = fin && c[5] !== null ? "↩ " + cut(txt(c[5], S.heap), 14) : "", half = Math.max(w, rv.length * 6.8) / 2 + 2;
+      C.add(x - half, y - 13, 2 * half, 44);
       if (L.at[c[0]]) { const [px, pd] = L.at[c[0]]; lines += `<path d="M${px} ${16 + pd * DY + 11}L${x} ${y - 11}" class="ln tr${on.has(i) ? " on" : ""}"/>`; }
-      nodes += `<g transform="translate(${x - w / 2},${y - 11})"><g class="nd call${i === S.f ? " at" : on.has(i) ? " path" : fin ? " fin" : ""}${c[3] === S.i ? " new" : ""}" data-k="c:${i}" ${i === S.f ? 'data-here="1"' : ""}><rect width="${w}" height="22" rx="6"/><text x="${w / 2}" y="15">${esc(c[2] || "( )")}</text></g>${rv ? `<text class="rv" x="${w / 2}" y="34">↩ ${esc(rv)}</text>` : ""}</g>`;
+      nodes += `<g transform="translate(${x - w / 2},${y - 11})"><g class="nd call${i === S.f ? " at" : on.has(i) ? " path" : fin ? " fin" : ""}${c[3] === S.i ? " new" : ""}" data-k="c:${i}" ${i === S.f ? 'data-here="1"' : ""}><rect width="${w}" height="22" rx="6"/><text x="${w / 2}" y="15">${esc(c[2] || "( )")}</text></g>${rv ? `<text class="rv" x="${w / 2}" y="34">${esc(rv)}</text>` : ""}</g>`;
     });
     const fn = tr.calls[L.show[L.show.length - 1]][1];
-    return card(`calls to <code>${esc(fn)}</code>`, svg(Math.max(140, L.w), 16 + L.d * DY + 34, lines + nodes), { s: "calls", sub: "recursion tree", cls: "wide" });
+    return card(`calls to <code>${esc(fn)}</code>`, svg(Math.max(140, L.w), 16 + L.d * DY + 34, lines + nodes, C), { s: "calls", sub: "recursion tree", cls: "wide" });
   }
 
   /* ---- plain variables ---- */
@@ -792,12 +817,17 @@
     return `<div class="dv-frames"><small>call stack</small>${S.stack.length > 6 ? "<span>…</span>" : ""}${list.map((f) => `<span class="${f === S.f ? "on" : ""}">${esc(calls[f][1])}(${esc(calls[f][0] < 0 && calls[f][2].length > 18 ? "…" : cut(calls[f][2], 22))})</span>`).join("<i>›</i>")}</div>`;
   }
 
-  const DRAW = { arr: drawArr, bars: drawArr, cells: drawArr, range: drawRange, sieve: drawSieve, grid: drawGrid, dp: drawGrid, map: drawMap, set: drawSet, stack: drawStack, queue: drawQueue, heap: drawHeap, words: drawWords, lines: drawLines, bits: drawBits, llist: drawLists, tree: drawTree, gnodes: drawGNodes, graph: drawGraph, calls: drawCalls, text: () => "" };
+  const DRAW = { arr: drawArr, bars: drawArr, cells: drawArr, range: drawRange, sieve: drawSieve, grid: drawGrid, dp: drawGrid, map: drawMap, set: drawSet, stack: drawStack, queue: drawQueue, heap: drawHeap, words: drawWords, lines: drawLines, bits: drawBits, llist: fitted(drawLists), tree: fitted(drawTree), gnodes: fitted(drawGNodes), graph: fitted(drawGraph), calls: fitted(drawCalls), text: () => "" };
 
+  // everything a drawing needs to know about step i
+  function stepOf(tr, i) {
+    const SS = replay(tr), S = SS[i];
+    return { tr, S, P: i ? SS[i - 1] : null, R: group(S.s.r), W: group(S.s.w), Q: S.s.q || [], changed: (n) => !!(S.s.v && n in S.s.v) && i > 0 };
+  }
   function draw(tr, i) {
-    const SS = replay(tr), S = SS[i], P = i ? SS[i - 1] : null, plan = planView(tr);
+    const plan = planView(tr);
     if (!plan.hidden) plan.hidden = new Set((tr.view || []).filter((x) => x.hide).map((x) => x.var));
-    const C = { tr, S, P, R: group(S.s.r), W: group(S.s.w), Q: S.s.q || [], changed: (n) => !!(S.s.v && n in S.s.v) && i > 0 };
+    const C = stepOf(tr, i), { S } = C;
     const body = plan.list.filter((e) => e.kind !== "calc").map((e) => {
       e.it._k = e.k;
       try { return (DRAW[e.kind] || drawArr)(C, e); } catch (err) { if (root.PYDSA_DEBUG) throw err; return ""; }

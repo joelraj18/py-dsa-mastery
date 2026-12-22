@@ -1,7 +1,7 @@
 """Week 4: sorting and binary search."""
 from dsl import *
 
-week(4, "Sorting & binary search", "Write merge sort and quick sort from memory, use sorting to simplify a problem, and get one binary search template right every time.", "Sorting")
+week(4, "Sorting & binary search", "Write merge sort and quick sort from memory, use sorting to simplify a problem, and get one binary search template right every time.", "Sorting", short="Sorting & searching")
 
 p(912, "Sort an Array", "sort-an-array", "M", "sortArray(nums:int[])->int[]",
   tags="sorting, divide and conquer, recursion", pats="merge-sort quick-partition",

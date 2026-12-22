@@ -1840,7 +1840,7 @@
       const cm = e.target.closest("[data-cm]");
       if (cm) {
         const code = cm.closest(".cm-code").querySelector("pre").textContent;
-        if (cm.dataset.cm === "copy") navigator.clipboard.writeText(code).then(() => toast("Copied"), () => toast("Copy failed"));
+        if (cm.dataset.cm === "copy") window.PYDSA_APP.copyText(code).then(() => toast("Copied to clipboard"), () => toast("Copy failed"));
         if (cm.dataset.cm === "try") putInTry(code);
         if (cm.dataset.cm === "check") send("Check this code:\n```python\n" + code + "\n```", { code });
         return;

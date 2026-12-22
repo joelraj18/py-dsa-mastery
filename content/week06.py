@@ -1,7 +1,7 @@
 """Week 6: more linked lists, then recursion and backtracking."""
 from dsl import *
 
-week(6, "Linked lists, recursion & backtracking", "Trust the recursive call, write the stopping case first, and learn the choose → explore → undo loop that solves every \"list all …\" problem.", "Linked lists")
+week(6, "Linked lists, recursion & backtracking", "Trust the recursive call, write the stopping case first, and learn the choose → explore → undo loop that solves every \"list all …\" problem.", "Linked lists", short="Lists & backtracking")
 
 p(19, "Remove Nth Node From End of List", "remove-nth-node-from-end-of-list", "M", "removeNthFromEnd(head:list, n:int)->list",
   tags="linked list, two pointers", pats="nth-gap dummy-tail",

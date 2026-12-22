@@ -1,7 +1,7 @@
 """Week 2: two pointers and sliding windows."""
 from dsl import *
 
-week(2, "Two pointers & sliding window", "Replace nested loops with two indexes that only move forward. Know when the list must be sorted, and when a window may grow or shrink.", "Two pointers")
+week(2, "Two pointers & sliding window", "Replace nested loops with two indexes that only move forward. Know when the list must be sorted, and when a window may grow or shrink.", "Two pointers", short="Pointers & windows")
 
 p(125, "Valid Palindrome", "valid-palindrome", "E", "isPalindrome(s:str)->bool",
   tags="string, two pointers", pats="two-ends",
