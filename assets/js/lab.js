@@ -7,7 +7,7 @@
   "use strict";
   const PY = window.PYDSA_PY, VIZ = window.PYDSA_VIZ;
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const md = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  const md = (s) => esc(s).replace(/`([^`]+)`/g, (m, c) => `<code>${c.replace(/\*/g, "&#42;")}</code>`).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
   const $ = (s, r) => r.querySelector(s), $$ = (s, r) => Array.from(r.querySelectorAll(s));
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -83,8 +83,9 @@
   const loadFail = (el, again) => { el.innerHTML = `<div class="lab-err">Couldn't load this problem's data. Check your connection. <button class="btn small">Try again</button></div>`; $("button", el).onclick = again; };
 
   /* ---------------- Python errors in plain words ---------------- */
-  function errorHelp(e) {
+  function errorHelp(e, p) {
     const t = e.type, m = e.msg || "";
+    const grid = p && !isDesign(p) && /\(\w+:(str|int)\[\]\[\]/.test(p.sig.replace(/\s/g, "")) && /grid|matrix|image/i.test(p.sig + " " + p.task);
     if (t === "IndentationError" || t === "TabError") return "The spaces at the start of this line don't match the lines around it. Use 4 spaces per level, and put something inside every `if`, `for` and `def`.";
     if (t === "SyntaxError") {
       if (/expected ':'/.test(m)) return "A `:` is missing at the end of the line.";
@@ -95,7 +96,7 @@
     }
     if (t === "NameError") return /cannot access free|free variable/.test(m) ? "This name gets its value later in the outer function. Set it before you call this one." : "This name doesn't exist here. Check the spelling, and that it gets a value before you use it. Methods of the class need `self.` in front.";
     if (t === "UnboundLocalError") return "You change this name inside the function, so Python treats it as a new local one. In a nested function, add `nonlocal name` (or keep the value in a list or as `self.name`).";
-    if (t === "IndexError") return /pop from/.test(m) ? "You take something out of an empty list. Check `if stack:` first." : "You read past the end. Check where the loop stops and what happens with an empty input.";
+    if (t === "IndexError") return /pop from/.test(m) ? "You take something out of an empty list. Check `if stack:` first." : grid ? "You read a cell outside the grid. Check that the row and the column are inside BEFORE you look at the cell." : "You read past the end. Check where the loop stops and what happens with an empty input.";
     if (t === "KeyError") return "This key isn't in the dict. Check `if key in d` first, use `d.get(key, 0)`, or a `defaultdict`.";
     if (t === "AttributeError") return /'NoneType'/.test(m) ? "You follow a pointer that is `None`. Check it first, for example `while cur:` or `if node:`." : "This kind of object has no such method or attribute. Check the spelling and what type the variable is.";
     if (t === "TypeError") {
@@ -113,7 +114,7 @@
     if (t === "MemoryError") return "The program ran out of memory. Something keeps growing.";
     return "";
   }
-  const errorHTML = (e) => `<div class="lab-err"><b>${esc(e.type)}</b>${e.line ? ` on line ${e.line}` : ""}: ${esc(e.msg)}${errorHelp(e) ? `<small>${md(errorHelp(e))}</small>` : ""}</div>`;
+  const errorHTML = (e, p) => `<div class="lab-err"><b>${esc(e.type)}</b>${e.line ? ` on line ${e.line}` : ""}: ${esc(e.msg)}${errorHelp(e, p) ? `<small>${md(errorHelp(e, p))}</small>` : ""}</div>`;
 
   /* ---------------- code editor ---------------- */
   function editor(host, o) {
@@ -295,7 +296,7 @@
 
   // verdict of a check as HTML
   function verdictHTML(p, r) {
-    if (r.load) return `<div class="lab-verdict bad">Your code doesn't run yet.</div>${errorHTML(r.load)}`;
+    if (r.load) return `<div class="lab-verdict bad">Your code doesn't run yet.</div>${errorHTML(r.load, p)}`;
     const chips = r.tests && r.tests.length ? `<div class="tc-row">${r.tests.map((t) => `<span class="tc ${t.ok ? "ok" : "bad"}" title="${esc(argsText(p, t.args, 300))}">${t.ok ? "✓" : "✗"} ${esc(t.label)}</span>`).join("")}${r.random ? `<span class="tc ok">✓ ${r.random} random inputs</span>` : ""}</div>` : "";
     if (!r.ok) {
       const f = r.fail, none = "out" in f && f.out === null && f.want !== null;
@@ -303,7 +304,7 @@
       return `<div class="lab-verdict bad">✗ ${what} on ${/^Example|^a |^random/.test(f.label) ? esc(f.label.replace(/^random/, "a random")) : `“${esc(f.label)}”`}</div>
         <dl class="ex-io"><dt>input</dt><dd><code>${esc(argsText(p, f.args, 420))}</code></dd><dt>expected</dt><dd><code>${esc(resultText(p, f.want, f.args, 300))}</code></dd>
         ${"out" in f ? `<dt class="b">yours</dt><dd class="b"><code>${esc(resultText(p, f.out, f.args, 300))}</code></dd>` : ""}</dl>
-        ${f.timeout ? `<div class="lab-err">Still running after ${f.seconds} seconds, so I stopped it.<small>Check that every round of your loop moves a pointer or makes the problem smaller.</small></div>` : f.err ? errorHTML(f.err) : none ? `<div class="lab-note">Your function returned <code>None</code>. Is a <code>return</code> missing on this path?</div>` : ""}
+        ${f.timeout ? `<div class="lab-err">Still running after ${f.seconds} seconds, so I stopped it.<small>Check that every round of your loop moves a pointer or makes the problem smaller.</small></div>` : f.err ? errorHTML(f.err, p) : none ? `<div class="lab-note">Your function returned <code>None</code>. Is a <code>return</code> missing on this path?</div>` : ""}
         ${f.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(f.print, 1500))}</pre></div>` : ""}
         ${f.timeout ? "" : `<div class="lab-actions"><button class="btn small" data-seefail>▶ Step through this input</button></div>`}${chips}`;
     }
@@ -359,7 +360,7 @@
       function step(a, w) {
         busy("Recording every step…");
         PY.ask({ kind: "trace", code: ed.get(), sig: p.sig, args: a, view: null, max: 600, how: p.cmp, ...(w === undefined ? { ref: p.sols[0].code } : { want: [w] }) }, { ms: 12000 }).then((tr) => {
-          if (tr.load) { out.innerHTML = errorHTML(tr.load); ed.mark(tr.load.line); return; }
+          if (tr.load) { out.innerHTML = errorHTML(tr.load, p); ed.mark(tr.load.line); return; }
           out.innerHTML = `<div class="vz-play"></div>`;
           player = VIZ.mountPlayer($(".vz-play", out), { code: ed.get(), trace: tr, want: tr.want, good: tr.good, show: (x) => resultText(p, x, a) });
         }, fail);
@@ -376,7 +377,7 @@
         if (kind === "run") {
           busy("Running…");
           PY.ask({ kind: "run", code: ed.get(), sig: p.sig, args, ref: p.sols[0].code, how: p.cmp }, { ms: 8000 }).then((r) => {
-            if (r.load || r.err) { const e = r.load || r.err; out.innerHTML = (r.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(r.print, 3000))}</pre></div>` : "") + (e.type === "Missing" ? `<div class="lab-note">${esc(e.msg)}</div>` : errorHTML(e)); ed.mark(e.line); return; }
+            if (r.load || r.err) { const e = r.load || r.err; out.innerHTML = (r.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(r.print, 3000))}</pre></div>` : "") + (e.type === "Missing" ? `<div class="lab-note">${esc(e.msg)}</div>` : errorHTML(e, p)); ed.mark(e.line); return; }
             out.innerHTML = `<dl class="ex-io"><dt class="${r.ok ? "o" : "b"}">yours</dt><dd class="${r.ok ? "o" : "b"}"><code>${esc(resultText(p, r.out, args, 400))}</code> ${r.ok ? "✓" : "✗"}</dd>${r.ok ? "" : `<dt>expected</dt><dd><code>${esc(resultText(p, r.want, args, 400))}</code></dd>`}</dl>
               ${r.print ? `<div class="dv-out"><small>printed</small><pre>${esc(cut(r.print, 3000))}</pre></div>` : ""}
               <p class="lab-explain">${r.ok ? "Matches. Press <b>Check answer</b> to test it on many more inputs." : "Not the same. <b>Visualize my code</b> shows where it goes wrong."}</p>`;

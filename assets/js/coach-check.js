@@ -19,9 +19,9 @@
       q: "Which yes/no question do you ask again and again, and what can answer it in one step?", cost: "`x in some_set` is O(1) on average, but `x in some_list` looks at every item" },
     sort: { n: "sorting", g: "sort", say: /\bsort(s|ed|ing)?\b|put .{0,20}in order|\bordered\b/i,
       q: "What would be easier if the items were in order?", cost: "sorting costs O(n log n), so it decides the total when the rest is one pass" },
-    heap: { n: "a heap", g: "heap", say: /\bheaps?\b|priority queue|heapq|keep .{0,25}(k|largest|smallest|best|closest)/i,
+    heap: { n: "a heap", g: "heap", say: /\bheaps?\b|priority queue|heapq|keep .{0,25}(k|largest|smallest|best|closest)|more than .{0,4}\bk\b|push .{0,60}\bpop|\bk .{0,12}(best|closest|largest|smallest|most)/i,
       q: "Which single item do you need next, the smallest or the largest? What hands it to you quickly?", cost: "each push or pop on a heap of size k costs O(log k)" },
-    binary: { n: "binary search", g: "binary", say: /binary ?search|\bhal(f|ves|ve)\b|\bmiddle\b|\bmid\b|\blog ?n\b|bisect/i,
+    binary: { n: "binary search", g: "binary", say: /binary ?search|\bhal(f|ves|ve)\b|\bmiddle\b|\bmid\b|\blog ?n\b|bisect|lower ?bound|first (index|position|place) (where|with|that)/i,
       q: "How can you tell from one item that a whole half can't contain the answer?", cost: "halving the range every time needs about log n steps" },
     queue: { n: "a queue", g: "queue", say: /\bqueue\b|\bbfs\b|breadth|level by level|layer|\bdeque\b|popleft|wave|spread|minute by minute/i,
       q: "In which order do you handle things: the ones that came first go first?", cost: "every item goes into the queue once and comes out once: O(n) in total" },
@@ -29,13 +29,13 @@
       q: "Do you need the most recent open item first?", cost: "every item is pushed once and popped at most once: O(n) in total" },
     path: { n: "backtracking", g: "backtracking", say: /back ?track|\bundo\b|un-?choose|take .{0,20}back|try (every|each|all)|every (choice|option|combination)|\bchoices?\b|\bchoose\b|explore/i,
       q: "Which choice do you make at each step, and how do you undo it afterwards?", cost: "the cost follows from the number of results, and saving one result costs its length" },
-    recursion: { n: "recursion", g: "recursion", say: /recurs|calls? itself|\bdfs\b|depth.?first|(left|right|each|both|every) (sub ?tree|child|side)|smaller (problem|version|part|input)|base case|stopping case|children|go (to the )?(left|right)|neighbou?rs?|half the power|square (it|the half|the result)/i,
+    recursion: { n: "recursion", g: "recursion", say: /recurs|calls? itself|\bdfs\b|depth.?first|(left|right|each|both|every) (sub ?tree|child|side)|smaller (problem|version|part|input)|base case|stopping case|children|go (to the )?(left|right)|neighbou?rs?|half the power|square (it|the half|the result)|(depth|height) of (a|each|every|the|its|both)|to (the|its) parent|(insert|search|look|put it|go down) (it )?(on|in|to) the (left|right)|(left|right|each|both) hal(f|ves)|connected (to|cit|cell|node)|and so on|(left|right) (side|part|one) first|left first|visit .{0,14}(left|right)/i,
       q: "What is the same question for a smaller input, and when do you stop?", cost: "calls that wait for each other cost memory too: as much as they go deep" },
     memo: { n: "memoization", g: "memo", say: /memo|\bcach|(remember|store|save|keep) .{0,20}(results?|answers?)|already (worked|computed|calculated|solved)|overlap/i,
       q: "Which question do you answer more than once?", cost: "with a cache, every different question is worked out only once" },
     links: { n: "changing the links", g: "linked", say: /\bnext\b|\bprev(ious)?\b|\bnodes?\b|\blinks?\b|\bdummy\b|\bpointers?\b|\btail\b|\bhead\b/i,
       q: "Which pointers do you have to save before you change a link?", cost: "walking along the list is O(n), and a few pointers are O(1) memory" },
-    pointers: { n: "two pointers", g: "pointers", say: /two pointers?|\bpointers?\b|both (ends|sides)|(left|start|front) (and|to) (the )?(right|end|back)|inwards?|towards? each other|meet in|slow|fast|read .{0,15}write|from (each|either) (end|side)/i,
+    pointers: { n: "two pointers", g: "pointers", say: /two pointers?|\bpointers?\b|both (ends|sides)|(left|start|front) (and|to) (the )?(right|end|back)|inwards?|towards? each other|meet in|slow|fast|read .{0,15}write|from (each|either) (end|side)|move (both |only )?\W?\w{1,6}\W? ?(right|left|and|on\b|up|down|one|inwards?|forward)|outwards?|swap (it |them )?with|start writing|write (it |them )?(at|to|in) |\battach|from (the|each|every) (middle|cent)|expand/i,
       q: "Where do the two positions start, and what tells you which one to move?", cost: "every step moves one pointer, and they never turn back: O(n)" },
     window: { n: "a sliding window", g: "window", say: /\bwindows?\b|\bslid(e|es|ing)\b|\bshrink|\bexpand|left edge|right edge|grow .{0,20}(right|until)/i,
       q: "When is the window valid, and when does its left edge have to move?", cost: "each item enters the window once and leaves it once: O(n), although it looks like two loops" },
@@ -43,7 +43,7 @@
       q: "What could you add up once, so that you don't have to add it up again for every position?", cost: "building the totals is one pass, and each one is then read in one step" },
     nested: { n: "a loop inside a loop", g: "brute", say: /brute|two loops|nested|double loop|(every|all|each) (possible )?(pairs?|combinations?|sub ?arrays?|sub ?strings?|windows?|triplets?)|for each .{0,40}(for each|all the others?|every other|the rest)|compare (each|every) .{0,20}with (each|every|all)/i,
       q: "The simple way looks at every pair. What does it do again and again?", cost: "a full loop inside a full loop is O(n²): fine for 1,000 items, too slow for 100,000" },
-    table: { n: "dynamic programming", g: "dp", say: /\bdp\b|dynamic|\btable\b|sub ?problems?|bottom.?up|recurrence|best (answer )?(for|up to|until|ending)|(from|using|with) the (previous|last|earlier|smaller)|ways to (reach|get)|smaller (amounts?|problems?|answers?)|longest .{0,25}(ending|up to)|all (the )?earlier|(above|top) .{0,20}left|left .{0,20}(above|top)/i,
+    table: { n: "dynamic programming", g: "dp", say: /\bdp\b|dynamic|\btable\b|sub ?problems?|bottom.?up|recurrence|best (answer )?(for|up to|until|ending)|(from|using|with) the (previous|last|earlier|smaller)|ways to (reach|get)|smaller (amounts?|problems?|answers?)|longest .{0,25}(ending|up to)|all (the )?earlier|(above|top) .{0,20}left|left .{0,20}(above|top)|\w+\[\w\] ?=|all .{0,14}(before|earlier)|(possible|reachable) (sums?|if)|sums? .{0,12}(possible|reachable)|can (i|we|you) (make|reach|build)/i,
       q: "What is the answer for a smaller part of the input, and how do you get the next answer from it?", cost: "number of small problems × the work for each one" },
     bits: { n: "XOR", g: "xor", say: /\bxor\b|\bbits?\b|\^|cancel/i,
       q: "What do you get when you XOR a number with itself?", cost: "one pass and one variable: O(n) time, O(1) memory" },
@@ -52,23 +52,29 @@
   };
   // ideas without a data structure of their own, by pattern
   const IDEA = {
-    kadane: { n: "the best sum that ends here", g: "dp", say: /so far|running|reset|start(ing|s)? (again|over|new|fresh|from)|\bextend|kadane|ends? (here|at)|drop (it|the)|throw .{0,12}away/i, q: "When is it better to start again than to extend what you have?", cost: "one pass and two variables: O(n) time, O(1) memory" },
+    kadane: { n: "the best sum that ends here", g: "dp", say: /so far|running|reset|start(ing|s)? (again|over|new|fresh|from)|\bextend|kadane|ends? (here|at)|drop (it|the)|throw .{0,12}away|\bcurrent (run|sum|total)|\w+ \+ (x|num|nums\[i\])\)/i, q: "When is it better to start again than to extend what you have?", cost: "one pass and two variables: O(n) time, O(1) memory" },
     "best-so-far": { n: "the best value so far", g: "invariant", say: /so far|(lowest|smallest|cheapest|minimum|min|best) .{0,25}(before|until|yet|seen|price)|keep track|remember/i, q: "Which single value from the past do you need at each step?", cost: "one pass and two variables: O(n) time, O(1) memory" },
     "prefix-suffix": { n: "one pass from each side", g: "prefix", say: /prefix|suffix|(from|on|to) the (left|right)|(left|right) (side|pass|product)|before (it|and after)|both (sides|directions)|running product/i, q: "What do you need from the left of each position, and what from the right?", cost: "two passes: O(n), and the output list doesn't count as extra memory" },
     "split-join": { n: "splitting the text into words", g: "string", say: /split|\bwords?\b|\bjoin|revers/i, q: "How do you get a list of the words without the extra spaces?", cost: "one pass: O(n) time, and O(n) memory for the words" },
     "char-scan": { n: "one index that moves through the text", g: "pointer", say: /index|(character|letter|digit) (by|at a)|one (character|letter) at a time|\bskip|\bscan|pointer|step by step|stages?/i, q: "Which parts can the text have, and in which order?", cost: "every character is looked at once: O(n)" },
     "merge-intervals": { n: "comparing starts and ends", g: "sort", say: /overlap|\bmerge|\bstarts?\b|\bends?\b|before|after/i, q: "When do two intervals overlap? Say it with their starts and ends.", cost: "every interval is looked at once: O(n)" },
     "dp-line": { n: "building each answer from the ones before it", g: "dp", say: /\bdp\b|dynamic|(two|last|previous) (before|previous|answers?|values?|numbers?|steps?|ones?)|fibonacci|(from|add|sum of) the (last|previous|two)|smaller/i, q: "Where can you come from in the last move, and how many ways are there to get to those places?", cost: "one pass and two variables: O(n) time, O(1) memory" },
-    "dp-take-skip": { n: "taking it or skipping it", g: "dp", say: /\btake|\bskip|\brob\b|\bleave|\bdp\b|dynamic|(best|most|max) .{0,25}(so far|up to|until|before|without)/i, q: "What do you get if you take this one, and what if you skip it?", cost: "one pass and two variables: O(n) time, O(1) memory" },
+    "dp-take-skip": { n: "taking it or skipping it", g: "dp", say: /\btake|\bskip|\brob\b|\bleave|\bdp\b|dynamic|(best|most|max) .{0,25}(so far|up to|until|before|without)|i ?- ?2|two (houses )?before|earlier (values|results|answers)|neighbou?r/i, q: "What do you get if you take this one, and what if you skip it?", cost: "one pass and two variables: O(n) time, O(1) memory" },
     "greedy-reach": { n: "the farthest place you can reach", g: "greedy", say: /far(th|the)?est|\bfurthest|\breach|backwards?|from the (end|back)|\bgoal/i, q: "What is the farthest position you can reach so far?", cost: "one pass and one variable: O(n) time, O(1) memory" },
+    "dummy-tail": { n: "a dummy node with a tail", g: "dummy", say: /\bdummy|\btail\b|\battach|\bcarry|(smaller|next) (one|node|value|digit)/i, q: "Where do you hang the next node, and how do you avoid a special case for the first one?", cost: "one pass over both lists: O(n + m) time, O(1) extra memory" },
     sieve: { n: "crossing out multiples", g: "list", say: /multiples?|cross|sieve|\bmark|eratosthenes/i, q: "Once you know that 2 is a prime, which numbers can you rule out at once?", cost: "crossing out costs n/2 + n/3 + n/5 + …, which is about n log log n" },
     "bt-subsets": { n: "adding to what you have", g: "backtracking", say: /add|copy|each|every|double/i, q: "What happens to the list of answers when one more number comes in?", cost: "the number of results decides the cost" },
   };
   Object.keys(IDEA).forEach((k) => (TECH[k] = IDEA[k]));
+  // the learner says the name itself (and doesn't just use a word that hints at it)
+  const EXPLICIT = { map: /hash|\bdict|\bmap\b|counter/i, set: /\bsets?\b/i, sort: /\bsort/i, heap: /\bheap|priority/i, binary: /binary ?search|bisect/i, queue: /queue|\bbfs\b|breadth/i, stack: /\bstack/i, path: /back ?track/i, recursion: /recurs|\bdfs\b|depth.?first/i, memo: /memo|\bcach/i,
+    pointers: /two pointers|\bpointers\b/i, window: /\bwindow/i, prefix: /prefix|running (sum|total)/i, table: /\bdp\b|dynamic/i, bits: /\bxor\b/i, union: /union/i, nested: /brute|two loops|nested/i };
   // the building blocks of a known solution (loops over a grid or helpers don't count)
   function blocks(p, i = 0) {
     const s = (p.sols || [])[i]; if (!s) return [];
     let t = (s.tech || []).filter((k) => TECH[k]);
+    if (t.includes("links") && t.includes("pointers") && (p.patterns || []).includes("dummy-tail") && !p.patterns.includes("nth-gap")) t = t.filter((k) => k !== "links" && k !== "pointers").concat("dummy-tail");
+    if (t.includes("pointers")) t = t.filter((k) => k !== "window");      // s[l + 1:r] is only the slice at the end
     if (t.length > 1) t = t.filter((k) => k !== "nested" && !(k === "map" && t.includes("memo")) && !(k === "links" && t.includes("pointers")));
     return t.length || i ? t : (p.patterns || []).filter((k) => IDEA[k]).slice(0, 1);
   }
@@ -82,7 +88,7 @@
     const m = /o\s*\(((?:[^()]|\([^()]*\))*)\)/i.exec(String(s || "")); if (!m) return "";
     return m[1].toLowerCase().replace(/[²³ⁿ]/g, (c) => SUP[c]).replace(/\*\*/g, "^").replace(/squared|square/g, "^2").replace(/[\s·*×]/g, "").replace(/^n\^?2$/, "n^2").replace(/^n\^?3$/, "n^3");
   }
-  const RANK = { 1: 0, h: 2, logn: 1, nloglogn: 3.2, logm: 1, "log(m*n)": 1, k: 2.5, n: 3, m: 3, "n+m": 3, "m+n": 3, "n+e": 3, "v+e": 3, nlogk: 4, nlogm: 4, nlogn: 5, nk: 5.5, mn: 6, nm: 6, "n^2": 7, "n^3": 8, "2^n": 9, "n!": 10 };
+  const RANK = { 1: 0, h: 2, logn: 1, nloglogn: 3.2, logm: 1, logk: 1, "log(m*n)": 1, k: 2.5, n: 3, m: 3, "max(n,m)": 3, "min(m,n)": 3, "26n": 3.1, "n^2α(n)": 7, "n+m": 3, "m+n": 3, "n+e": 3, "v+e": 3, nlogk: 4, nlogm: 4, nlogn: 5, nk: 5.5, mn: 6, nm: 6, "n^2": 7, "n^3": 8, "2^n": 9, "n!": 10 };
   const costRank = (s) => { const c = normCost(s); return c in RANK ? RANK[c] : /\^n|!|4\^/.test(c) ? 9.5 : 6; };
   const CLASSES = ["1", "logn", "n", "nlogn", "n^2", "n^3", "2^n", "n!"];
   const NICE = { 1: "O(1)", logn: "O(log n)", n: "O(n)", nlogn: "O(n log n)", "n^2": "O(n²)", "n^3": "O(n³)", "2^n": "O(2ⁿ)", "n!": "O(n!)" };
@@ -120,14 +126,33 @@
       const byName = overlap(text, s.label) ? 0.6 : 0;
       return { sol: s, i, need, hit, miss: need.filter((k) => !hit.includes(k)), score: (need.length ? hit.length / need.length : 0) + hit.length * 0.05 + byName - i * 0.01 };
     });
-    const best = all.slice().sort((a, b) => b.score - a.score)[0] || { sol: {}, i: 0, need: [], hit: [], miss: [], score: 0 };
+    all.sort((a, b) => b.score - a.score);
+    // two ways with the same building blocks: a word from the label isn't enough to pick the slower one
+    const twin = all[0] && all.find((x) => x.i < all[0].i && String(x.need) === String(all[0].need));
+    const best = twin || all[0] || { sol: {}, i: 0, need: [], hit: [], miss: [], score: 0 };
     const said = saidCosts(text), named = Object.keys(TECH).filter((k) => !IDEA[k] && TECH[k].say.test(text)), known = best.score > 0.3;
     const brute = named.includes("nested") && !best.hit.filter((k) => k !== "nested").length;
     // one loop inside another, or a full scan where halving works: right, but slower than it has to be
     const slower = known ? costRank(best.sol.time) > costRank(p.sols[0].time) : !!said.time && CLASSES.includes(said.time) && costRank(`O(${said.time})`) > costRank(p.sols[0].time);
-    return { ...best, known, brute, slower, named, said, edge: EDGE_WORDS.test(text), why: WHY.test(text), start: START.test(text), ret: /\breturn|\banswer|\bresult|\boutput/i.test(text) };
+    return { ...best, known, brute, slower, named, said, edge: edgeSaid(p, text), why: WHY.test(text), start: START.test(text), ret: /\breturn|\banswer|\bresult|\boutput/i.test(text) };
   }
   const EDGE_WORDS = /empty|\bnone\b|negative|duplicate|repeat|same (number|value|letter)|single|only one|one (item|element|node|number|letter|character)|zero|edge case|not (found|possible|there)|no (answer|solution|match)|at the (end|start)|overflow|cycle|circle/i;
+  // "the stack must be empty" is a step of the plan and "no duplicates" may be the task itself: neither is a test case
+  const PLAN_EMPTY = /\b(stack|queue|heap|deque|set|dict|map|window|path|row|inbox|outbox)s?\b[^.?!,]{0,22}\bempty\b|\bempty (dict|set|map|stack|queue|heap|deque|window|path|row|counter|table|place)\b|\b(start|begin|set|make|create|use|keep)\w*\b[^.?!,]{0,18}\bempty (list|string)\b|\bat the (end|start)\b/gi;
+  // sentences about an input, not about a step: a question, "if the list is …", "test …", or just a few words
+  const ABOUT = /\?|\bwhat (if|about)\b|\bif (the (list|array|string|text|tree|grid|input|word|head|root|number|target)|there|all|both|only|no|it'?s|n|k|s|x|nums|root|head)\b|\bcases?\b|\btest|\binputs?\b|\bexample|\be\.g|\bsuch as\b/i;
+  const inputTalk = (text) => (String(text || "").replace(PLAN_EMPTY, " ").match(/[^.!?;\n]+[.!?;\n]*/g) || []).filter((x) => ABOUT.test(x) || x.trim().split(/\s+/).length <= 6).join(" ");
+  function edgeSaid(p, text) {
+    const task = (p.task || "").toLowerCase();
+    return (inputTalk(text).match(new RegExp(EDGE_WORDS.source, "gi")) || []).some((w) => !task.includes(w.toLowerCase().slice(0, 6)));
+  }
+  // did they name this test case?
+  function caseSaid(p, label, text) {
+    const t = inputTalk(text), T = words(p.task + " " + p.title), own = [...words(label)].filter((w) => ![...T].some((x) => x.slice(0, 5) === w.slice(0, 5)));
+    const few = /^(just |only )?(one|two)\b/i.exec(label);
+    if (few) return new RegExp(few[2].toLowerCase() === "one" ? "\\b(one|single|1|only)\\b" : "\\b(two|2)\\b", "i").test(t);
+    return own.length ? own.filter((w) => overlap(t, w)).length >= own.length / 2 : t.toLowerCase().includes(label.toLowerCase());
+  }
   const WHY = /because|since|so that|that way|which means|this means|therefore|\bso i\b/i;
   const START = /\bstart|\bbegin|\binitial|\bset (it|them|\w+) to\b|\bfirst\b|\bempty (list|dict|set|map|stack|queue)/i;
 
@@ -360,5 +385,5 @@
     return out.join("\n");
   }
 
-  window.PYDSA_CHECK = { TECH, blocks, techName, list, normCost, costRank, saidCosts, costNote, describe, words, overlap, EDGE_WORDS, diffHint, FIX_Q, BUG_AREA, foundBug, named, similarity, WEAK, FIX_WEAK, LINT_WEAK, WEAK_TAGS, labelKind, kindsOf, facts };
+  window.PYDSA_CHECK = { TECH, EXPLICIT, blocks, techName, list, normCost, costRank, saidCosts, costNote, describe, words, overlap, EDGE_WORDS, edgeSaid, caseSaid, diffHint, FIX_Q, BUG_AREA, foundBug, named, similarity, WEAK, FIX_WEAK, LINT_WEAK, WEAK_TAGS, labelKind, kindsOf, facts };
 })();

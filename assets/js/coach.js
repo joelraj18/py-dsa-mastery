@@ -99,7 +99,9 @@
   function practiceLocked(p) { const a = APP(); return a.isLocked ? a.isLocked(p) : false; }
   const dataOf = (p) => (window.PYDSA_DATA || {})[p.id] || { ex: [], edge: [], bugs: [], pics: [], skel: "" };
   const patTitles = (p) => (p.patterns || []).map((id) => (APP().PAT_BY_ID || {})[id]).filter(Boolean).map((x) => x.title);
-  const costOf = (s) => `${s.time} time and ${s.space} memory`;
+  // "O(1) on average" -> "O(1) time on average"
+  const timeOf = (s) => s.time.replace(/^(O\(.*\))\s*(.*)$/, (m, a, b) => `${a} time${b ? " " + b : ""}`);
+  const costOf = (s) => `${timeOf(s)} and ${s.space} memory`;
   const NAMES = /^(Kadane|Dijkstra|Kahn|Boyer|Floyd|Prim|Kruskal|Counter|Python|Dutch|Morris|Euclid|Bellman)/;
   const lower = (s) => (/^[A-Z][a-z]/.test(s) && !NAMES.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
   // clarifying questions with their answers (written in brackets behind the question, or in coach-data.js)
@@ -250,15 +252,17 @@
     } else if (d.slower && d.said.time) {
       L.push(`**That can work,** but there's a way with ${best.time}. ${firstQ(p)}`);
     } else if (!short) {
-      L.push(`${d.named.length ? `I hear ${CK.list(d.named.slice(0, 3).map(CK.techName))}. ` : ""}**I can't match this with an approach I know for this problem.** That doesn't make it wrong: write it down and press **Check my code**, the tests will tell. If you're not sure, ask yourself: ${firstQ(p)}`);
+      const heard = d.named.filter((k) => CK.EXPLICIT[k] && CK.EXPLICIT[k].test(text)).slice(0, 3);
+      L.push(`${heard.length ? `I hear ${CK.list(heard.map(CK.techName))}. ` : ""}**I can't match this with an approach I know for this problem.** That doesn't make it wrong: write it down and press **Check my code**, the tests will tell. If you're not sure, ask yourself: ${firstQ(p)}`);
     }
     if (short) L.push("**Say a bit more:** what do you store, what happens in each round, and what do you return at the end?");
     const note = d.known ? CK.costNote(d.sol, d.said) : ""; if (note) L.push(`**Check the cost:** ${note}`);
     if (!d.known && d.named.includes("sort") && d.said.time === "n") L.push("**Check the cost:** sorting alone takes O(n log n), so the total can't be O(n).");
-    // a hash map is often only a small helper next to the main idea
-    const helper = d.miss.length === 1 && d.miss[0] === "map" && d.hit.length;
-    if (d.miss.length && d.known && !helper) L.push(`**Still missing:** ${d.miss.slice(0, 2).map((k) => CK.TECH[k].q).join(" ")}`);
-    else if (d.known && !d.slower && !short) L.push(`**${helper ? "Your plan has the main idea." : "Your plan has every building block."}** ${helper ? "A small hash map will help you with the look-ups. " : ""}Write it in **Try it** and press **Check my code**.`);
+    // a hash map or a set is often only a small helper next to the main idea, and backtracking is recursion already
+    const miss = d.miss.filter((k) => !(k === "recursion" && (d.hit.includes("path") || d.hit.includes("memo"))));
+    const helper = d.hit.length && miss.length && miss.every((k) => k === "map" || k === "set") ? CK.techName(miss[0]) : "";
+    if (miss.length && d.known && !helper) L.push(`**Still missing:** ${miss.slice(0, 2).map((k) => CK.TECH[k].q).join(" ")}`);
+    else if (d.known && !d.slower && !short) L.push(`**${helper ? "Your plan has the main idea." : "Your plan has every building block."}** ${helper ? `${helper[0].toUpperCase() + helper.slice(1)} will help you with the quick look-ups. ` : ""}Write it in **Try it** and press **Check my code**.`);
     // the trap closest to what they said (we can't be sure they fall in, so it's a reminder)
     const traps = (p.traps || []).map((t) => [t, CK.overlap(text, t)]).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
     if (traps.length && !short) L.push(`**Watch out:**\n${traps.slice(0, lv === "beginner" ? 1 : 2).map((t) => "- " + t).join("\n")}`);
@@ -269,8 +273,8 @@
     if (!d.why && lv === "expert") todo.push("WHY it's right, in one sentence with “because”");
     if (todo.length && !short) L.push(`**${lv === "expert" ? "Senior bar" : "Interview tip"}:** also say ${CK.list(todo)}.`);
     if (lv === "beginner") {
-      const k = d.miss[0] || blocksOf(p)[0], g = k && gloss(CK.TECH[k].g);
-      if (g && (d.miss.length || !d.known)) L.push(`**A word that may help.** ${glossLine(g, false)}`);
+      const k = miss[0] || blocksOf(p)[0], g = k && gloss(CK.TECH[k].g);
+      if (g && (miss.length || !d.known)) L.push(`**A word that may help.** ${glossLine(g, false)}`);
       if (short || !d.known) L.push("Not sure where to start? Press **Explain the problem**, or ask me about any word, such as “what is a hash map?”");
     }
     return L.join("\n\n");
@@ -374,13 +378,13 @@
     const mine = room.msgs.filter((m) => m.r === "user" && !m.intent).map((m) => m.t.replace(/```[\s\S]*?(```|$)/g, " ")).join("\n");
     const checks = checksOf(room), last = checks[checks.length - 1], sc = (v) => Math.max(1, Math.min(5, Math.round(v)));
     const qs = (mine.match(/\?/g) || []).length, asked = asks(p).filter((x) => CK.overlap(mine, x.q) >= 2).length;
-    const d = CK.describe(p, mine), said = Object.keys(d.said).length, edges = dataOf(p).edge.filter((e) => CK.overlap(mine, e.label) >= 1).length;
+    const d = CK.describe(p, mine), said = Object.keys(d.said).length, edges = dataOf(p).edge.filter((e) => CK.caseSaid(p, e.label, mine)).length, named = d.edge || edges > 0;
     const rows = [
       ["Clarify", sc(1 + Math.min(qs, 2) + Math.min(asked, 2)), qs ? `${qs} question${qs > 1 ? "s" : ""} asked` : "no clarifying questions yet"],
-      ["Plan", sc(1 + (d.known ? 1.5 + 1.5 * (d.need.length ? d.hit.length / d.need.length : 1) : d.named.length ? 1 : 0) + (d.why ? 1 : 0)), d.known ? `you named ${CK.list(d.hit.length ? d.hit.map(CK.techName) : ["the idea"])}${d.why ? " and gave a reason" : ""}` : "no clear approach in your messages yet"],
+      ["Plan", sc(1 + (d.known ? 1.5 + 1.5 * (d.need.length ? (d.hit.length + (d.hit.length ? 0.7 * d.miss.filter((k) => k === "map" || k === "set").length : 0)) / d.need.length : 1) : d.named.length ? 1 : 0) + (d.why ? 1 : 0)), d.known ? `you named ${CK.list(d.hit.length ? d.hit.map(CK.techName) : ["the idea"])}${d.why ? " and gave a reason" : ""}` : "no clear approach in your messages yet"],
       ["Correctness", last ? (passed(last.check) ? 5 : last.check.ok ? 4 : last.check.load ? 1 : 2) : 1, last ? (passed(last.check) ? "passed every test" : last.check.ok ? "right, but too slow" : last.check.load ? "the code doesn't run" : "some tests fail") : "code not checked yet"],
       ["Communication", sc(1 + Math.min(mine.split(/\s+/).length, 180) / 60 + (d.why ? 1 : 0)), d.why ? "explained, with reasons" : "say why, not only what (“because …”)"],
-      ["Testing", sc(1 + (d.edge ? 1 : 0) + Math.min(edges, 1) + (checks.length ? 2 : 0)), checks.length ? (d.edge ? "named awkward inputs and ran the tests" : "ran the tests, but named no awkward input") : "no tests yet"],
+      ["Testing", sc(1 + (named ? 1 : 0) + (edges > 1 ? 1 : 0) + (checks.length ? 2 : 0)), checks.length ? (named ? "named awkward inputs and ran the tests" : "ran the tests, but named no awkward input") : named ? "named an awkward input, but ran no tests" : "no tests yet"],
       ["Optimisation", sc(1 + said * 1.5 + (/faster|slower|instead|trade.?off|another way|alternativ|better/i.test(mine) ? 1 : 0)), said === 2 ? "time and memory named" : said ? `only the ${d.said.time ? "time" : "memory"} named` : "say the time and the memory in Big-O"],
     ];
     const vs = room.msgs.filter((m) => m.r === "user" && m.voice && m.voice.wpm);
@@ -430,16 +434,51 @@
     if (rest.length) L.push(`${hit.length ? "**You could also have asked:**" : "**Worth asking here:**"}\n${rest.map(line).join("\n")}`);
     return L.join("\n\n");
   }
+  // "thanks", "hi", "ok": a short answer, not feedback on an approach
+  const SMALL = /^(many )?(thanks?|thank you|thx|ty|cheers|hi|hello|hey|good (morning|afternoon|evening))\b.{0,24}$|^(ok(ay)?|cool|great|nice|got it|i see|alright|all right|perfect|yes|yeah|yep|no|nope|sure|good|fine|ready|wow)[\s.!]*$/i;
+  const LOST = /^(sorry,? )?(i )?(really )?(don'?t|do not|have no|no) (know|idea|clue|understand)\b.{0,40}$|^(idk|i'?m (lost|stuck|confused)|not sure)\b.{0,30}$/i;
+  function smallTalk(p, room, text) {
+    const lc = lastCheckMsg(room), hi = /^(hi|hello|hey|good [mae])/i.test(text), ta = /^(many )?(thank|thx|ty\b|cheers)/i.test(text);
+    const next = room.mode === "interviewer" ? "For another round, press **Start the interview**. For one more question, press **Ask me a follow-up**."
+      : room.mode === "talk" ? "Explain your approach as you'd say it in an interview, and I'll make it clearer. Or press **Script for this problem**."
+      : lc && passed(lc.check) ? "Your last check passed. Say the idea and the cost once out loud, then go on to the next problem." : "Tell me your idea in one or two sentences, or press **Check my code** when you've written something.";
+    return `${hi ? "Hello!" : ta ? "You're welcome." : "OK."} ${next}`;
+  }
+  // short requests in the learner's own words do the same as the buttons
+  const THE = "(the|this) (problem|task|question)", CAN = "^(please |can (i|you) |could (i|you) |i'?d like |i (want|need) )?";
+  const TYPED = [
+    ["iv-score", /^(i'?m|i am|we'?re) (done|finished)$|^(score me|how did i do)\b/i, "interviewer"],
+    ["iv-follow", /\bfollow.?up/i, "interviewer"],
+    ["iv-start", /^(let'?s )?(start|begin)( the| an?)?( mock)?( interview)?$/i, "interviewer"],
+    ["hint", new RegExp(CAN + "((give|show) me |get |have )?(a |another |one more |the next |some )?hints?\\b.{0,12}$|^(next|another|more) hints?", "i")],
+    ["explain", new RegExp(CAN + "(explain|describe) (me )?" + THE + "|\\b(don'?t|do not) (understand|get) " + THE + "|^what does " + THE + " (mean|want|ask)", "i"), "coach talk"],
+    ["solution", new RegExp(CAN + "(show|give|tell|see) (me )?(the |a )?(full |whole )?(solution|answer)\\b.{0,12}$", "i"), "coach talk"],
+    ["quiz", /^quiz\b/i, "coach talk"],
+    ["bug", /^(spot|find) (the|a) bug\b/i, "coach"],
+    ["edges", /^(what |which |any |give me |show me )?(are )?(the |some )?(edge|corner|test|awkward) (cases?|inputs?)\b/i, "coach"],
+    ["perf", /^(how (fast|slow|good)|what('?s| is) the (time|speed|complexity|cost|big.?o)|speed|time complexity)\b.{0,24}\b(my|this) (code|solution|answer|approach)/i, "coach"],
+    ["alt", /\banother (way|solution|approach)\b.{0,14}$/i, "coach"],
+    ["follow", /^(give me )?(a |any |some )?(harder )?follow.?ups?\b/i, "coach"],
+    ["script", /^(give me )?(a |the )?script\b/i, "talk"],
+    ["score", /^score (me|my)\b/i, "talk"],
+  ];
+  function typedIntent(text, mode) {
+    const t = text.replace(/[\s.!?]+$/, ""); if (t.length > 70) return null;
+    const x = TYPED.find(([, re, modes]) => (!modes || modes.includes(mode)) && re.test(t));
+    return x ? x[0] : null;
+  }
   function offlineInterview(p, room, text, intent) {
     const d = dataOf(p), follow = p.follow && p.follow.length ? p.follow : ["How would you solve it another way?"];
     if (intent === "iv-score") { room.iv = 0; return offlineScore(p, room); }
     if (intent === "iv-follow") { room.fi = ((room.fi || 0) % follow.length) + 1; return `**Interviewer:** ${follow[room.fi - 1]}`; }
+    if (!intent && !room.iv && room.ivEnd && SMALL.test(text)) return smallTalk(p, room, text);
     if (intent === "iv-start" || !room.iv) {
       room.iv = 1; room.ivStart = Date.now(); room.ivEnd = null;
       const [a, b] = d.ex[0] ? io(p, d.ex[0]) : ["", ""];
       return `**Interviewer:** Here's the problem. ${p.task}${a ? `\n\nFor example: \`${a}\` → \`${b}\`.` : ""}\n\nTake a moment. What questions do you have before you start?`;
     }
     if (room.iv === 1) { room.iv = 2; return `**Interviewer:** ${answerAsked(p, text)}\n\nNow tell me your approach before you write any code.`; }
+    if (room.iv === 2 && LOST.test(text)) return `**Interviewer:** That's fine. Say the simplest way that works first, even if it's slow. Then we'll make it faster.\n\n**To think about:** ${firstQ(p)}`;
     if (room.iv === 2) { room.iv = 3; return `${offlineApproach(p, text)}\n\n**Interviewer:** OK, go ahead and write it, here or in the **Try it** tab. Then press **Check my code**.`; }
     if (room.iv === 3) { room.iv = 4; return "**Interviewer:** How would you test this? Give me two awkward inputs, and what your code returns for them."; }
     if (room.iv === 4) {
@@ -452,13 +491,14 @@
   }
 
   /* ---- beginner: explain the problem, explain words ---- */
+  const BACK = { "str[][]": "a list of lists of texts", "str[]": "a list of texts", node: "one node of the tree (or `None`)", list: "the first node of the new list", tree: "the root of the tree", graph: "the copy of that node", "prefix@0": "`k`, how many items count. The first `k` places of the list are checked too" };
   const TYPE = { int: "a whole number", float: "a number with decimals", str: "a text", bool: "`True` or `False`", "int[]": "a list of whole numbers", "str[]": "a list of texts", "int[][]": "a list of lists of whole numbers", "str[][]": "a grid of characters", list: "the first node of a linked list",
-    "list[]": "a list of linked lists", tree: "the root of a binary tree", node: "a node of the tree", graph: "a node of a graph", "prefix@0": "how many items count", "void@0": "nothing: you change the list itself" };
+    "list[]": "a list of linked lists", tree: "the root of a binary tree", node: "a node of the tree", graph: "a node of a graph", "void@0": "nothing: you change the list itself" };
   function offlineExplain(p) {
     const d = dataOf(p), e = d.ex[0], L = [`**In plain words:** ${p.task}`], m = /\((.*)\)->(.*)/.exec(p.sig.replace(/\s/g, ""));
     if (m) {
       L.push(`**What you get:**\n${m[1].split(",").map((x) => x.split(":")).filter((x) => x[1]).map(([n, t]) => `- \`${n}\`: ${TYPE[t] || t}`).join("\n")}`);
-      L.push(`**What you give back:** ${TYPE[m[2]] || m[2]}.`);
+      L.push(`**What you give back:** ${BACK[m[2]] || TYPE[m[2]] || m[2]}.`);
     } else L.push("**What you write:** a class. LeetCode makes one object and then calls its methods, one after the other.");
     if (e) { const [a, b] = io(p, e, 320); L.push(`**Example 1:** \`${a}\` → \`${b}\`${e.why ? `\n${e.why.replace(/^./, (c) => (/^[a-z] /.test(e.why) ? c : c.toUpperCase()))}.` : ""}`); }
     L.push("**How to start:**\n1. Cover the answer and solve Example 1 by hand, slowly.\n2. Notice what you look at, and what you have to remember.\n3. Say it in one sentence. That sentence is nearly your code.\n4. Stuck? **▶ Visualize** plays the solution step by step.");
@@ -488,15 +528,15 @@
   }
   // the growth as a cost: from the measurement, or from the loops in the code
   const GROWN = (g, tech) => { const per = g && g.power && g.per === g.power ? g.per : null; return per >= 2.4 ? "O(n³)" : per >= 1.7 || (per == null && (tech || []).includes("nested")) ? "O(n²)" : ""; };
-  // the known solution that is closest to their code
-  function closest(p, tech) {
+  // the known solution that is closest to their code (the text decides between two that use the same techniques)
+  function closest(p, tech, code) {
     const t = new Set(tech || []);
-    return p.sols.map((s, i) => { const S = s.tech || []; const both = S.filter((k) => t.has(k)).length; return { s, i, v: (S.length || t.size ? both / Math.max(1, new Set([...S, ...t]).size) : 1) - i * 0.01 }; }).sort((a, b) => b.v - a.v)[0].s;
+    return p.sols.map((s, i) => { const S = s.tech || [], both = S.filter((k) => t.has(k)).length; return { s, v: (S.length || t.size ? both / Math.max(1, new Set([...S, ...t]).size) : 1) + (code ? 0.3 * CK.similarity(code, s.code) : 0) - i * 0.01 }; }).sort((x, y) => y.v - x.v)[0].s;
   }
   function offlinePerf(p, m) {
     const c = m && m.check;
     if (!c || c.load || !c.ok) return "**First make it right, then make it fast.** Fix the problem above, then press **Speed review** again.";
-    const s = closest(p, c.tech), L = [], slow = (c.lint || []).filter((l) => l.sev === "slow"), best = p.sols[0];
+    const s = closest(p, c.tech, m.code), L = [], slow = (c.lint || []).filter((l) => l.sev === "slow"), best = p.sols[0];
     // too slow, but the closest known solution is a fast one: then it isn't that solution
     const other = c.speed === "slow" && CK.costRank(s.time) <= CK.costRank(best.time), grown = GROWN(m.grow, c.tech);
     if (m.grow) L.push(`**Measured:** ${growText(m.grow)}`);
@@ -509,34 +549,43 @@
     L.push(other ? `**Say it in the interview:** “This works, but it takes ${grown || "too long"}, because … I think I can get to ${best.time} if I …”` : `**Say it in the interview:** “The time is ${s.time}, because … The extra memory is ${s.space}, because I store …”`);
     return L.join("\n\n");
   }
-  // another known way that the code they have doesn't use
-  function pickChallenge(p, room, c) {
-    const tech = c.tech, best = p.sols[0];
-    if (c.speed === "slow") return { label: best.label, need: [], ban: [], fast: true, text: `**in ${best.time} time**`, gain: "Your first version is right, but too slow for large inputs." };
-    const mine = new Set(tech || []), at = closest(p, tech), done = room.doneCh || [];
-    for (const s of p.sols) {
-      if (s === at || done.includes(s.label)) continue;
-      const S = s.tech || [], need = S.filter((k) => !mine.has(k) && k !== "nested"), ban = [...mine].filter((k) => !S.includes(k) && k !== "nested");
-      const better = CK.costRank(s.time) < CK.costRank(at.time), leaner = CK.costRank(s.space) < CK.costRank(at.space);
-      if ((!need.length && !ban.length) || (CK.costRank(s.time) > CK.costRank(at.time) && !leaner)) continue;
-      const text = ban.length ? `**without ${CK.list(ban.slice(0, 2).map(CK.techName), "or")}**` : `**with ${CK.list(need.slice(0, 2).map(CK.techName))}**`;
-      return { label: s.label, need, ban, text, gain: better ? `It gets faster: ${s.time} instead of ${at.time}.` : leaner ? `It needs less memory: ${s.space} instead of ${at.space}${CK.costRank(s.time) > CK.costRank(at.time) ? `, but more time (${s.time})` : ""}.` : `It costs ${costOf(s)}.` };
-    }
-    return null;
+  // techniques that need memory for what they store
+  const MEM = ["map", "set", "heap", "queue", "stack", "memo", "table", "recursion", "prefix"];
+  // the next challenge, asked the way an interviewer asks: faster, with less memory, or with other tools
+  function pickChallenge(p, room, c, code) {
+    const tech = c.tech || [], best = p.sols[0], cost = CK.costRank;
+    if (c.speed === "slow") return { label: best.label, need: [], ban: [], fast: true, text: `**in ${timeOf(best)}**`, gain: "Your first version is right, but too slow for large inputs." };
+    const mine = new Set(tech), at = closest(p, tech, code), done = room.doneCh || [], all = [];
+    p.sols.forEach((s) => {
+      if (s === at || done.includes(s.label)) return;
+      const S = s.tech || [], need = S.filter((k) => !mine.has(k) && k !== "nested"), ban = tech.filter((k) => !S.includes(k) && k !== "nested");
+      const faster = cost(s.time) < cost(at.time), slower = cost(s.time) > cost(at.time), leaner = cost(s.space) < cost(at.space);
+      if ((!need.length && !ban.length) || (slower && !leaner)) return;
+      if (faster) return all.push({ v: 4, label: s.label, need: ban.length ? [] : need, ban, text: `**in ${timeOf(s)}**`, gain: `Yours takes ${at.time}.` });
+      if (leaner) {
+        const no = MEM.filter((k) => !S.includes(k)), useful = no.some((k) => mine.has(k));
+        return all.push({ v: slower ? 1 : 3, label: s.label, need: useful ? [] : need, ban: no, lean: true, text: `**with only ${s.space} extra memory**`, gain: `Yours needs ${at.space}.${slower ? ` It may take more time: ${s.time}.` : ""}` });
+      }
+      // same cost, other tools
+      const w = ban.includes("recursion") ? ["without", "recursion"] : ["memo", "path", "recursion", "union", "binary", "queue", "stack", "heap", "table", "set", "map", "prefix", "window", "pointers", "sort", "bits"].filter((k) => need.includes(k)).map((k) => ["with", k])[0] || ["without", ban[0]];
+      if (w[1] === "table" && cost(s.space) > cost(at.space)) return;          // a bigger table for nothing isn't a challenge
+      all.push({ v: 2, label: s.label, need: w[0] === "with" ? [w[1]] : [], ban: w[0] === "with" ? [] : [w[1]], text: `**${w[0]} ${CK.techName(w[1])}**`, gain: `It costs ${costOf(s)}.` });
+    });
+    return all.sort((x, y) => y.v - x.v)[0] || null;
   }
   function offlineAlt(p, room) {
     const lc = lastCheckMsg(room), ok = lc && lc.check.ok ? lc : null, follow = p.follow || [];
     if (!ok) return `Solve it first (press **Check my code** until it's ✓). Then I'll ask you to solve it a different way.${p.sols.length > 1 && !practiceLocked(p) ? `\n\nI know ${p.sols.length} ways for this one: ${p.sols.map((s) => `**${lower(s.label)}** (${s.time})`).join(", ")}.` : ""}`;
-    const ch = pickChallenge(p, room, ok.check);
+    const ch = pickChallenge(p, room, ok.check, ok.code);
     if (!ch) return `You've used the ways that I know for this problem. To go further:\n${follow.slice(0, 2).map((f) => "- " + f).join("\n")}`;
     room.challenge = ch;
-    return `**Challenge:** solve it again ${ch.text}. ${ch.gain}${ch.fast ? ` ${firstQ(p)}` : lvl() !== "expert" ? ` (One way: *${lower(ch.label)}*.)` : ""}\n\nWrite it in **Try it** and press **Check my code**. ${ch.fast ? "I'll check that it's right AND that a large input is quick." : "I'll check that it's right AND that it does it the other way."}\n\nThen compare the two out loud: which one is easier to explain, and which one would you choose?`;
+    return `**Challenge:** solve it again ${ch.text}. ${ch.gain}${ch.fast ? ` ${firstQ(p)}` : lvl() !== "expert" ? ` (One way: *${lower(ch.label)}*.)` : ""}\n\nWrite it in **Try it** and press **Check my code**. ${ch.fast ? "I'll check that it's right AND that a large input is quick." : ch.lean ? "I'll check that it's right AND that it uses nothing that grows, such as a dict, a set or recursion. (I can't see every list, so look at that yourself.)" : "I'll check that it's right AND that it does it the other way."}\n\nThen compare the two out loud: which one is easier to explain, and which one would you choose?`;
   }
   // after a check during a challenge
   function challengeNote(room, c) {
     const ch = room.challenge;
     if (!ch || !c.ok) return "";
-    const has = new Set(c.tech || []), fail = ch.fast ? !passed(c) : ch.ban.length ? ch.ban.some((k) => has.has(k)) : !ch.need.every((k) => has.has(k));
+    const has = new Set(c.tech || []), fail = ch.fast ? !passed(c) : ch.ban.some((k) => has.has(k)) || !ch.need.every((k) => has.has(k));
     if (fail) return `It's right, but the challenge is to solve it ${ch.text}.`;
     room.doneCh = (room.doneCh || []).concat(ch.label);
     room.challenge = null;
@@ -549,8 +598,8 @@
   }
   function offlineTradeoffs(p) {
     const L = ["**Trade-offs worth saying out loud:**"], S = p.sols, a = S[0], b = S[1];
-    if (b) L.push(`- “There's more than one way: ${S.map((s) => `${lower(s.label)} with ${costOf(s)}`).join(", or ")}.”`);
-    if (b && CK.costRank(b.space) < CK.costRank(a.space)) L.push(`- “I spend more memory to save time. If memory were short, I'd take ${lower(b.label)}.”`);
+    if (b) L.push(`- “I see more than one way:” ${S.map((s) => `*${lower(s.label)}* (${costOf(s)})`).join(", or ")}.`);
+    if (b && CK.costRank(b.space) < CK.costRank(a.space)) L.push(CK.costRank(b.time) > CK.costRank(a.time) ? "- “I spend more memory to save time. If memory were short, I'd choose the other way.”" : `- “Both take the same time, but the second way needs only ${b.space} extra memory. I'd choose the one that I can explain better.”`);
     else if (b && CK.costRank(b.time) > CK.costRank(a.time)) L.push(`- “${b.label} is easier to get right, but it costs ${b.time}. For a small input that would be fine.”`);
     blocksOf(p).slice(0, 2).forEach((k) => L.push(`- “${CK.TECH[k].cost.replace(/^./, (c) => c.toUpperCase())}.”`));
     if (blocksOf(p).includes("recursion")) L.push("- “Recursion is short to write. For very deep inputs I'd use a loop with my own stack.”");
@@ -724,12 +773,13 @@
     if (intent === "edges") return offlineEdges(p);
     if (intent === "score") return offlineScore(p, room);
     if (m) return nextAfterCheck(p, m);
+    if (!intent && SMALL.test(text)) return smallTalk(p, room, text);
     if (room.mode === "talk" || ["script", "opening", "stuck", "rewrite"].includes(intent)) {
       if (intent === "rewrite" || (room.mode === "talk" && text && !intent)) return `${offlineApproach(p, text)}\n\n${offlineTalk(p, "script")}`;
       return offlineTalk(p, intent === "opening" ? "opening" : intent === "stuck" ? "stuck" : "script");
     }
-    if (/\bhint|stuck|help\b/i.test(text)) return offlineHint(p, room);
-    if (/edge case|test case|awkward/i.test(text)) return offlineEdges(p);
+    if (LOST.test(text)) return `That's fine, most people start there. Take it step by step.\n\n${offlineHint(p, room)}`;
+    if (text.length < 80 && /\bhint|stuck|help\b/i.test(text)) return offlineHint(p, room);
     return offlineApproach(p, text);
   }
   // the next step after a check (the card above it already shows the verdict)
@@ -750,7 +800,7 @@
     } else if (c.speed === "wrong") {
       L.push("**It works on small inputs, but a large one fails.** Look for a fixed limit, such as a start value of 1000 or a list of a fixed size.");
     } else {
-      const s = closest(p, c.tech), slower = CK.costRank(s.time) > CK.costRank(p.sols[0].time);
+      const s = closest(p, c.tech, m.code), slower = CK.costRank(s.time) > CK.costRank(p.sols[0].time);
       L.push("**Nice.** Now say it out loud in three sentences: the idea, the cost, and one awkward input that you handled.");
       if (c.speed === "deep") L.push("**One detail:** on a very large input the recursion gets too deep for Python. Mention it, and say you could use a loop or your own stack.");
       if (slower) L.push(`**Can you beat it?** Yours looks like “${lower(s.label)}”, ${s.time}. There's a way with ${p.sols[0].time}. ${firstQ(p)}`);
@@ -774,7 +824,7 @@
       // one-line fences: ```python x = 1 ```
       .replace(/```(?:python|py)?[ \t]+([^`\n]+?)[ \t]*```/gi, (m, code) => keep(code));
     s = esc(s)
-      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+      .replace(/`([^`\n]+)`/g, (m, c) => `<code>${c.replace(/\*/g, "&#42;").replace(/_/g, "&#95;")}</code>`) // a * or _ in code is never bold or italic
       .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
       .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<i>$2</i>")
       .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, "$1<i>$2</i>");
@@ -1012,11 +1062,11 @@
   }
   function checkCardHTML(m) {
     const p = byId(m.pid) || cur, c = m.check || {}, f = c.fail, rows = [], tests = c.tests || [], good = tests.filter((t) => t.ok).length;
-    if (c.load) rows.push(c.load.type === "Missing" ? esc(c.load.msg) : LAB.errorHTML(c.load));
+    if (c.load) rows.push(c.load.type === "Missing" ? esc(c.load.msg) : LAB.errorHTML(c.load, p));
     if (f) {
       rows.push(`<dl class="ex-io"><dt>input</dt><dd><code>${esc(LAB.argsText(p, f.args, 420))}</code></dd><dt>expected</dt><dd><code>${esc(LAB.resultText(p, f.want, f.args, 300))}</code></dd>${"out" in f ? `<dt class="b">yours</dt><dd class="b"><code>${esc(LAB.resultText(p, f.out, f.args, 300))}</code></dd>` : ""}</dl>`);
       if (f.timeout) rows.push(`Still running after ${f.seconds} seconds, so I stopped it.`);
-      else if (f.err) rows.push(LAB.errorHTML(f.err));
+      else if (f.err) rows.push(LAB.errorHTML(f.err, p));
       else if (f.out === null && f.want !== null) rows.push("Your function returned <code>None</code>. Is a <code>return</code> missing on this path?");
       else { const h = CK.diffHint(p, f.want, f.out, f.args); if (h) rows.push(`<div class="cc-vdiff">${inlineMD(h)}</div>`); }
       if (f.print) rows.push(`<details><summary>What your code printed</summary><pre tabindex="0">${esc(LAB.cut(f.print, 1500))}</pre></details>`);
@@ -1137,7 +1187,7 @@
     const el = rm === room && root && $(`.coach-log > [data-i="${rm.msgs.indexOf(m)}"]`, root); if (!el) return;
     el.insertAdjacentHTML("beforebegin", msgHTML(m, rm.msgs.indexOf(m))); el.remove();
   }
-  const growFacts = (g, p, c) => { const s = closest(p, c.tech); return `SPEED: ${growText(g).replace(/\*\*/g, "")} Measured: ${(g.points || []).map((x) => `${x.size}: ${msText(x.ms)}${x.ref != null ? ` (reference ${msText(x.ref)})` : ""}`).join("; ")}. ${c.speed === "slow" && CK.costRank(s.time) <= CK.costRank(p.sols[0].time) ? `The code is slower than the known solutions${GROWN(g, c.tech) ? `, about ${GROWN(g, c.tech)}` : ""}` : `The code looks like the known solution "${s.label}" (${costOf(s)})`}; the best known is ${costOf(p.sols[0])}.`; };
+  const growFacts = (g, p, c, code) => { const s = closest(p, c.tech, code); return `SPEED: ${growText(g).replace(/\*\*/g, "")} Measured: ${(g.points || []).map((x) => `${x.size}: ${msText(x.ms)}${x.ref != null ? ` (reference ${msText(x.ref)})` : ""}`).join("; ")}. ${c.speed === "slow" && CK.costRank(s.time) <= CK.costRank(p.sols[0].time) ? `The code is slower than the known solutions${GROWN(g, c.tech) ? `, about ${GROWN(g, c.tech)}` : ""}` : `The code looks like the known solution "${s.label}" (${costOf(s)})`}; the best known is ${costOf(p.sols[0])}.`; };
   const NO_CODE = { check: ["check", "Check my code"], perf: ["review", "Speed review"], read: ["read", "Read my code"] };
   const READ_RE = /\b(read|narrate|walk\s+(me\s+)?through|translate|explain)\b[^.?!]{0,30}\b(my|this|the)\s+(code|solution|function|program)\b|\bwhat\s+does\s+(my|this)\s+(code|function|solution)\s+do\b/i;
   const CHECK_RE = /^(please |can you |could you )?(check|test|run)\s+(my|this|the)\s+(code|solution|answer|function)\b|^(is|does) (my|this) (code|solution|answer) (right|correct|ok|work)/i;
@@ -1148,10 +1198,11 @@
     const p = cur, rm = room, post = (m, keep) => addMsg(m, keep, rm);
     let intent = opts.intent || null;
     text = (text || "").trim();
+    if (!intent && text && !opts.code) intent = typedIntent(text, rm.mode);
     if (intent === "solution") return showSolution();
     lastAct = Date.now(); nudged = 0;
     if (intent === "quiz") {
-      post({ r: "user", t: CHIP_TEXT.quiz, intent });
+      post({ r: "user", t: text || CHIP_TEXT.quiz, intent });
       const q = quizQuestion(p, rm);
       post({ r: "assistant", t: q.t, local: true, acts: q.acts });
       return;
@@ -1176,7 +1227,7 @@
       try {
         const r = await working(rm, "Reading your code…", () => PY.ask({ kind: "read", code, sig: p.sig }, { ms: 8000 }));
         const talk = rm.mode === "talk";
-        const t = r.load ? `I can't read it yet: **${r.load.type}**${r.load.line ? ` on line ${r.load.line}` : ""}: ${r.load.msg}. ${LAB.errorHelp(r.load) || ""}`
+        const t = r.load ? `I can't read it yet: **${r.load.type}**${r.load.line ? ` on line ${r.load.line}` : ""}: ${r.load.msg}. ${LAB.errorHelp(r.load, p) || ""}`
           : `**${talk ? "Your code, as you'd say it" : "Your code in plain English"}:**\n${readText(r.steps || [], talk)}\n\n${talk ? "Say it once with your own words, and add a “because” to the two most important lines." : "Does it say what you meant? If a line surprises you, that's the one to look at."}`;
         post({ r: "assistant", t, local: true });
         speak(t);
@@ -1223,7 +1274,7 @@
         if (intent === "perf" && m.check.ok) {
           try {
             m.grow = await working(rm, "Timing it on inputs of different sizes…", () => PY.ask({ kind: "grow", code, sig: p.sig, big: dataOf(p).big, ref: p.sols[0].code }, { ms: 15000 }));
-            m.perfFacts = growFacts(m.grow, p, m.check);
+            m.perfFacts = growFacts(m.grow, p, m.check, code);
             redraw(rm, m); saveRoom(rm);
           } catch (e) { /* the review works without the times */ }
         }
@@ -1272,7 +1323,7 @@
     if (rm.mode === "interviewer" && !rm.ivStart && intent !== "iv-score") { rm.ivStart = Date.now(); rm.ivEnd = null; }
     if (intent === "iv-score" || intent === "score") { recordScore(p, rm); refreshProfile(); }
     tickClock();
-    if (!intent && rm.mode === "coach" && text) aiIntent = "approach";
+    if (!intent && rm.mode === "coach" && text && !SMALL.test(text) && !LOST.test(text)) aiIntent = "approach";
     // tools with a fixed answer: the rules decide, the model (if any) only presents it
     if (intent === "alt") {
       const t = offlineAlt(p, rm);
@@ -1562,7 +1613,7 @@
     const shut = () => { open = false; if (player) player.destroy(); D.close(); };
     PY.ask({ kind: "trace", code: m.code, sig: p.sig, args: t.args, view: null, max: 600, how: p.cmp, want: [t.want] }, { ms: 12000 }).then((tr) => {
       if (!open) return;
-      if (tr.load) { host.innerHTML = LAB.errorHTML(tr.load); return; }
+      if (tr.load) { host.innerHTML = LAB.errorHTML(tr.load, p); return; }
       host.innerHTML = '<div class="vz-play"></div>';
       player = VIZ.mountPlayer(host.firstElementChild, { code: m.code, trace: tr, want: tr.want, good: tr.good, show: (x) => LAB.resultText(p, x, t.args) });
       const next = host.querySelector('[data-go="1"]'); if (next) next.focus();   // so the arrow keys work at once
@@ -1866,7 +1917,7 @@
     clearSolves() { Object.keys(solves).forEach((k) => delete solves[k]); LS.del("pydsa.coach.solves"); },
     mergeSolves(o) { Object.entries(o || {}).forEach(([id, t]) => (Array.isArray(t) ? t : []).forEach((x) => { if (byId(id) && x > 1e12) addSolve(id, x); })); },
     // for tests
-    _: { guardSpoilers, extractCode, mdToHTML, buildMessages, systemPrompt, sessionLine, historyLine, offlineReply, offlineApproach, offlineHint, offlineExplain, offlineTerm, offlinePerf, offlineAlt, offlineTalk, offlineTradeoffs, offlineScore, offlineInterview, nextAfterCheck, termsIn, isTermQ, quizQuestion, quizAnswer, bugJudge, plantBug, voiceStats, deliveryNote, buildProfile, refreshProfile,
+    _: { guardSpoilers, extractCode, mdToHTML, buildMessages, systemPrompt, sessionLine, historyLine, offlineReply, offlineApproach, offlineHint, offlineExplain, offlineTerm, offlinePerf, offlineAlt, offlineTalk, offlineTradeoffs, offlineScore, offlineInterview, nextAfterCheck, typedIntent, termsIn, isTermQ, quizQuestion, quizAnswer, bugJudge, plantBug, voiceStats, deliveryNote, buildProfile, refreshProfile,
       tickClock, fixNote, fixShow, nextProblem, nextNote, drillFor, dueInfo, dueList, rubricSummary, scoreRows, pickChallenge, closest, challengeNote, growText, readText, slim, loadRoom, saveRoom, deleteRoom, setLevel, working, lvl, room: () => room, solves },
   };
 })();

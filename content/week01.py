@@ -230,7 +230,7 @@ p(128, "Longest Consecutive Sequence", "longest-consecutive-sequence", "M", "lon
   task="Given an unsorted list, return the length of the longest run of consecutive numbers (like 1, 2, 3, 4). Aim for O(n).",
   idea="Put the numbers in a set. A run can only start at a number whose left neighbour `x - 1` is missing, so only count upwards from those. Each number is then visited at most twice.",
   plan=["Put all numbers in a set.", "For each number, skip it if `x - 1` is in the set (it isn't a start).", "Otherwise count up: `x + 1`, `x + 2`, … while they are in the set.", "Keep the longest length."],
-  traps=["Without the \"is it a start?\" check, a list like 1..n makes it O(n²).",
+  traps=["Without the \"is it a start?\" check, a list like 1, 2, 3, … makes it O(n²).",
          "Loop over the **set**, not the list. Many duplicates of a run's start would repeat the counting.",
          "An empty list has length 0, so start `best` at 0."],
   ex=[E([100, 4, 200, 1, 3, 2], out=4, why="1, 2, 3, 4"), E([0, 3, 7, 2, 5, 8, 4, 6, 0, 1], out=9)],

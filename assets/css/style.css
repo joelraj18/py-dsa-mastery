@@ -74,7 +74,9 @@ body {
 }
 a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
-code, pre, kbd { font-family: var(--mono); font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+code, pre, kbd { font-family: var(--mono); }
+/* code fonts draw >= or != as one symbol; learners should see what they have to type (`font:` resets this, hence !important) */
+*, *::before, *::after { font-variant-ligatures: none !important; }
 :not(pre) > code {
   background: var(--surface-2); border: 1px solid var(--border);
   padding: 0 .3em; border-radius: 4px; font-size: .88em;
@@ -406,7 +408,7 @@ body.coach-open .timer { right: 458px; }
 .coach-menu button { text-align: left; background: none; border: 0; padding: 8px 10px; border-radius: 7px; font-size: 13.5px; color: var(--text); }
 .coach-menu button:hover, .coach-menu button:focus-visible { background: var(--surface-2); }
 .coach-menu .danger { color: var(--hard); }
-.coach-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 14px 0; }
+.coach-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px; border-bottom: 1px solid var(--border); }
 .coach-modes { align-self: flex-start; }
 .coach-level { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); }
 .coach-level select { font: inherit; font-size: 12.5px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 4px 6px; }
@@ -428,6 +430,7 @@ body.coach-open .timer { right: 458px; }
 .cm-assistant.off .cm-who::after { content: " · built-in"; font-weight: 400; }
 .cm-code { margin: 6px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--code-bg); overflow: hidden; }
 .cm-code pre { margin: 0; padding: 10px 12px; overflow-x: auto; font: 12.5px/1.5 var(--mono); color: var(--code-text); white-space: pre; }
+.cm-code pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
 .cm-code-act { display: flex; gap: 4px; flex-wrap: wrap; padding: 4px 6px; border-top: 1px solid var(--border); }
 .cm-check { border: 1px solid var(--border); border-left: 4px solid var(--hard); border-radius: 8px; padding: 8px 12px; background: var(--surface-2); font-size: 13.5px; }
 .cm-check.ok { border-left-color: var(--ok); }
@@ -591,7 +594,8 @@ body.coach-open .timer { right: 458px; }
   .coach { width: 100vw; border-left: 0; }
   .coach-head { padding: 10px 12px 6px; }
   .coach-log, .coach-chips, .coach-form { padding-left: 12px; padding-right: 12px; }
-  .coach-modes { margin: 8px 12px 0; }
+  .coach-bar { padding: 8px 12px; }
+  .coach-level > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .coach-kbd { display: none; }
   .cm-user { max-width: 94%; }
   body.coach-open { overflow: hidden; }
@@ -1034,9 +1038,9 @@ pre.py { tab-size: 4; }
 .ed-gut span.bad { background: var(--hard); color: #fff; border-radius: 4px 0 0 4px; }
 .ed-main { display: grid; min-width: 0; }
 .ed-main pre, .ed-main textarea { grid-area: 1 / 1; margin: 0; padding: 10px 14px 10px 12px; font: 13px/20px var(--mono); white-space: pre; border: none; letter-spacing: 0; tab-size: 4; }
-.ed-main pre { pointer-events: none; min-width: 100%; width: max-content; background: none; overflow: visible; border-radius: 0; font-variant-ligatures: none; }
+.ed-main pre { pointer-events: none; min-width: 100%; width: max-content; background: none; overflow: visible; border-radius: 0; }
 .ed-main pre code { font: inherit; background: none; padding: 0; }
-.ed-main textarea { width: 100%; height: 100%; min-width: 100%; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: var(--text); outline: none; font-variant-ligatures: none; }
+.ed-main textarea { width: 100%; height: 100%; min-width: 100%; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: var(--text); outline: none; }
 .ed-main textarea::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); color: transparent; }
 .ed .t-kw, .ed .t-def { font-weight: inherit; }      /* same width as the text you type */
 .ed-keys { display: none; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
