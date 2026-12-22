@@ -127,6 +127,14 @@
     save(); updateProgress();
     if (on && !quiet) toast("Nice! Marked as solved ✓");
   }
+  // solved once more: the coach counts the day and says when it comes back
+  function again(id) {
+    const C = window.PYDSA_COACH; if (!C) return;
+    const due = C.isDue(id);
+    C.onSolved(id);
+    const n = C.nextIn(id);
+    if (due && n) toast(`Solved again ✓ It comes back in ${n} day${n === 1 ? "" : "s"}`);
+  }
   // a check passed: tick the problem, and the revision slot that picked it
   function solved(p) {
     const slot = ALL.find((r) => r.revision && !state.done[r.id] && state.rev[r.id] && state.rev[r.id].pick === p.id);
@@ -138,7 +146,7 @@
       const row = document.getElementById("prob-" + p.id);      // update the row, keep the open panel
       if (row) { row.classList.add("done"); $(".check", row).setAttribute("aria-pressed", "true"); const b = $(".pd-actions [data-done]", row); if (b) b.textContent = "✓ Solved"; }
     }
-    if (window.PYDSA_COACH && window.PYDSA_COACH.onSolved) window.PYDSA_COACH.onSolved(p.id);
+    again(p.id);
   }
 
   /* ---------------- routing ---------------- */
@@ -513,6 +521,7 @@
           ${ui.reviewStep >= 1 ? `<div class="idea"><span class="lbl">Key idea</span><span>${md(p.idea)}</span></div>` : ""}
           ${ui.reviewStep >= 2 ? `<div class="plan"><b class="mini-label">Plan</b><ol>${p.plan.map((s) => `<li>${md(s)}</li>`).join("")}</ol></div>${solutionHTML(p)}${trapsHTML(p)}` : ""}
           <div class="fc-steps">
+            ${window.PYDSA_COACH && window.PYDSA_COACH.isDue(p.id) ? `<button class="btn primary" id="rv-again">✓ I solved it again</button>` : ""}
             <button class="btn" data-done="${p.id}">${state.done[p.id] ? "✓ Solved" : "Mark solved"}</button>
             <button class="btn" data-star="${p.id}">${state.star[p.id] ? "★ Starred" : "☆ Star for later"}</button>
             <a class="btn ghost" href="#p/${p.id}">Open in roadmap</a>
@@ -558,7 +567,7 @@
      ======================================================================= */
   const showRow = (id) => { if (!$("#view-roadmap").hidden) { if (matches(BY_ID[id])) rerenderProblem(id); else renderProblemLists(); } if (!$("#view-review").hidden) renderReview(); };
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-coach],[data-done],[data-star],[data-toggle],[data-f],[data-cb],[data-copy],[data-reveal],[data-timer],[data-ptab],[data-weekdone],[data-revpick],[data-revstart],[data-revclear],#collapse-all,#clear-filters,#rv-next,#rv-hint,#rv-sol");
+    const t = e.target.closest("[data-coach],[data-done],[data-star],[data-toggle],[data-f],[data-cb],[data-copy],[data-reveal],[data-timer],[data-ptab],[data-weekdone],[data-revpick],[data-revstart],[data-revclear],#collapse-all,#clear-filters,#rv-next,#rv-hint,#rv-sol,#rv-again");
     if (!t) return;
 
     if (t.dataset.ptab) {
@@ -587,7 +596,7 @@
     }
     if (t.dataset.weekdone) {
       const w = WEEKS.find((x) => x.n === +t.dataset.weekdone), now = w.problems.filter((p) => !state.done[p.id]).map((p) => p.id);
-      now.forEach((id) => (state.done[id] = Date.now())); save(); renderProblemLists();
+      now.forEach((id) => (state.done[id] = 1)); save(); renderProblemLists();      // 1: solved some time ago, no date
       toast(`Week ${w.n} marked as solved ✓`, { label: "Undo", fn: () => { now.forEach((id) => delete state.done[id]); save(); renderProblemLists(); } });
       return;
     }
@@ -639,7 +648,8 @@
     if (t.id === "clear-filters") { ui.query = ""; $("#search").value = ""; ui.diff.clear(); ui.topic = "all"; ui.status = "all"; renderRoadmapFilters(); renderProblemLists(); return; }
     if (t.id === "rv-next") { pickRandom(); renderReview(); return; }
     if (t.id === "rv-hint") { ui.reviewStep = 1; renderReview(); return; }
-    if (t.id === "rv-sol") { ui.reviewStep = 2; renderReview(); }
+    if (t.id === "rv-sol") { ui.reviewStep = 2; renderReview(); return; }
+    if (t.id === "rv-again") { again(ui.reviewId); pickRandom(); renderReview(); }
   });
 
   document.addEventListener("change", (e) => {
@@ -683,7 +693,8 @@
   const codeKeys = () => { try { return Object.keys(localStorage).filter((k) => k.startsWith("pydsa.try.")); } catch (e) { return []; } };
   $("#export-btn").addEventListener("click", () => {
     const code = Object.fromEntries(codeKeys().map((k) => [k.slice(10), localStorage.getItem(k)]));
-    const blob = new Blob([JSON.stringify({ ...state, code }, null, 2)], { type: "application/json" });
+    const solves = window.PYDSA_COACH ? window.PYDSA_COACH.solves() : {};
+    const blob = new Blob([JSON.stringify({ ...state, code, solves }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "python-dsa-progress.json"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -696,6 +707,7 @@
         if (!d || !["done", "star", "notes"].some((k) => d[k] && typeof d[k] === "object")) throw new Error("not an export");
         ["done", "star", "notes", "rev"].forEach((k) => { if (d[k] && typeof d[k] === "object") state[k] = known(d[k]); });
         Object.entries(d.code && typeof d.code === "object" ? d.code : {}).forEach(([id, c]) => { if (BY_ID[id] && typeof c === "string") LAB.store.set(LAB.tryKey(id), c); });
+        if (window.PYDSA_COACH && d.solves && typeof d.solves === "object") window.PYDSA_COACH.mergeSolves(d.solves);
         save(); Object.keys(rendered).forEach((k) => delete rendered[k]); route(); updateProgress(); toast("Progress imported");
       } catch (err) { toast("That file isn't an export from this site"); }
     });
@@ -703,7 +715,7 @@
   });
   $("#reset-btn").addEventListener("click", () => {
     if (!confirm("Reset all progress, stars, notes and your code? This can't be undone (export first if unsure).")) return;
-    state.done = {}; state.star = {}; state.notes = {}; state.rev = {}; save(); codeKeys().forEach((k) => localStorage.removeItem(k));
+    state.done = {}; state.star = {}; state.notes = {}; state.rev = {}; save(); codeKeys().forEach((k) => localStorage.removeItem(k)); if (window.PYDSA_COACH) window.PYDSA_COACH.clearSolves();
     Object.keys(rendered).forEach((k) => delete rendered[k]); route(); updateProgress(); toast("Progress reset");
   });
 
