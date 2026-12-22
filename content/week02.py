@@ -86,7 +86,7 @@ p(15, "3Sum", "3sum", "M", "threeSum(nums:int[])->int[][]", cmp="groups",
          "Once `nums[i]` is positive you can stop: the numbers to its right are even bigger."],
   ex=[E([-1, 0, 1, 2, -1, -4], out=[[-1, -1, 2], [-1, 0, 1]]), E([0, 1, 1], out=[]), E([0, 0, 0], out=[[0, 0, 0]])],
   edge={"all zeros": ([0, 0, 0, 0],), "no answer": ([1, 2, 3],), "same number used twice": ([-2, 1, 1],), "many repeats": ([-2, 0, 0, 2, 2],), "only negatives": ([-5, -1, -2],)},
-  gen="[g.ints(3, 8, -4, 4)]", big="[list(range(-600, 601))]",
+  gen="[g.ints(3, 8, -4, 4)]", big="[g.uniq(1000, 1000, -90000, 90000)]",
   show={"Example 1": ([-1, 0, 1, 2, -1, -4],), "many repeats": ([-2, 0, 0, 2, 2],)},
   ask=["Does the order of the triplets matter?", "Can a number be used more than once? (Only if it appears more than once.)", "How long is the list? (n = 3000, so O(n²) is fine and O(n³) isn't.)"],
   follow=["Find the triplet whose sum is closest to a target. (LeetCode 16.)", "Count triplets with a sum below a target.", "Four numbers instead of three. What's the complexity?"])

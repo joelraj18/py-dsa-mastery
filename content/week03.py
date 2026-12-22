@@ -381,7 +381,7 @@ p(8, "String to Integer (atoi)", "string-to-integer-atoi", "M", "myAtoi(s:str)->
          "Check the index before every `s[i]`. The string may be empty or end after the sign."],
   ex=[E("42", out=42), E(" -042", out=-42), E("1337c0d3", out=1337), E("0-1", out=0), E("words and 987", out=0)],
   edge={"empty string": ("",), "only a sign": ("-",), "two signs": ("+-12",), "too big": ("91283472332",), "too small": ("-91283472332",), "space after the sign": ("- 5",), "decimal point": ("3.14",)},
-  gen="[g.choice(['', ' ', '  ']) + g.choice(['', '+', '-', '+-']) + g.word(0, 12, '0123456789') + g.choice(['', ' 1', 'a2', '.5'])]", big="['0' * 20000 + '7']",
+  gen="[g.choice(['', ' ', '  ']) + g.choice(['', '+', '-', '+-']) + g.word(0, 12, '0123456789') + g.choice(['', ' 1', 'a2', '.5'])]", big="[' ' * 150 + '-' + '0' * 30 + '2147483']",
   show={"Example 2": (" -042",), "too big, then words": ("21474836480abc",)},
   ask=["What if there are no digits?", "What happens on overflow? (Clamp, don't wrap around.)", "Which characters can appear before the number?"],
   follow=["Also support decimals and exponents. (Valid Number: LeetCode 65.)", "How would you detect overflow in a language with 32-bit integers?", "Write the opposite: integer to string."])

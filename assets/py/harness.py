@@ -32,8 +32,20 @@ FILE = "solution.py"
 # ---------------------------------------------------------------------------
 # LeetCode's node classes
 # ---------------------------------------------------------------------------
+LIVE = []       # every node made during a test
+
+
+def release():
+    """Take long chains apart one node at a time. Python's own clean-up is
+    recursive and overflows the small stack it has in a browser."""
+    for node in LIVE:
+        node.__dict__.clear()
+    LIVE.clear()
+
+
 class ListNode:
     def __init__(self, val=0, next=None):
+        LIVE.append(self)
         self.val = val
         self.next = next
 
@@ -43,6 +55,7 @@ class ListNode:
 
 class TreeNode:
     def __init__(self, val=0, left=None, right=None):
+        LIVE.append(self)
         self.val = val
         self.left = left
         self.right = right
@@ -55,6 +68,7 @@ class Node:
     """Graph node (Clone Graph)."""
 
     def __init__(self, val=0, neighbors=None):
+        LIVE.append(self)
         self.val = val
         self.neighbors = neighbors if neighbors is not None else []
 
@@ -306,6 +320,32 @@ HOW_TEXT = {
 # ---------------------------------------------------------------------------
 # Running code
 # ---------------------------------------------------------------------------
+BROWSER = sys.platform == "emscripten"
+
+
+def cache(fn):
+    """functools.cache in plain Python. In a browser the built-in one runs out
+    of stack after a few hundred nested calls."""
+    memo = {}
+
+    @functools.wraps(fn)
+    def cached(*args, **kw):
+        key = (args, tuple(sorted(kw.items()))) if kw else args
+        if key not in memo:
+            memo[key] = fn(*args, **kw)
+        return memo[key]
+    cached.cache_clear = memo.clear
+    return cached
+
+
+def lru_cache(maxsize=128, typed=False):
+    return cache(maxsize) if callable(maxsize) else cache
+
+
+if BROWSER:
+    functools.cache, functools.lru_cache = cache, lru_cache
+
+
 def namespace():
     """The names LeetCode makes available without an import."""
     ns = {"__name__": "solution", "__builtins__": builtins}
@@ -323,6 +363,8 @@ def namespace():
 def load(code):
     """Compile and run the code once; returns its namespace."""
     ns = namespace()
+    if BROWSER:
+        sys.setrecursionlimit(2000 if "cache" in code else 1000)    # our cache() uses two calls per level
     exec(compile(code, FILE, "exec"), ns)
     return ns
 
@@ -354,6 +396,13 @@ def entry(ns, sig):
 
 def call(ns, sig, args):
     """Run one test. Returns the answer as JSON."""
+    try:
+        return _call(ns, sig, args)
+    finally:
+        release()
+
+
+def _call(ns, sig, args):
     if sig["design"]:
         ops, arglists = args
         obj, out = None, []
@@ -1331,7 +1380,10 @@ def trace_run(code, sig, args, notes=None, view=None, max_steps=600, strict=Fals
             with contextlib.suppress(Exception):
                 tr.snapshot(frame, failed[0], step)
         tr.steps.append(step)
-    return tr.result(sig, args, out)
+    try:
+        return tr.result(sig, args, out)
+    finally:
+        release()
 
 
 def trace_design(tr, ns, sig, args):
@@ -1509,3 +1561,213 @@ def generate(expr, seed):
     """Evaluate a problem's gen/big expression: 'g' is a Gen, 'r' its random."""
     g = Gen(seed)
     return eval(expr, {"g": g, "r": g.r, "range": range, "sorted": sorted, "list": list, "len": len, "min": min, "max": max, "sum": sum, "str": str, "abs": abs, "math": math, "chr": chr, "ord": ord, "set": set, "tuple": tuple, "zip": zip, "enumerate": enumerate})
+
+
+# ---------------------------------------------------------------------------
+# Input typed by the learner
+# ---------------------------------------------------------------------------
+TYPE_HELP = {
+    "int": "a whole number, like 9", "float": "a number, like 2.5", "bool": "True or False", "str": 'text, like "abc"',
+    "int[]": "a list of whole numbers, like [2, 7, 11]", "str[]": 'a list of texts, like ["eat", "tea"]', "float[]": "a list of numbers",
+    "int[][]": "a list of lists, like [[1, 2], [3, 4]]", "str[][]": 'a list of lists of texts, like [["1", "0"], ["0", "1"]]',
+    "list": "a list of whole numbers, like [1, 2, 3]", "list[]": "a list of lists, like [[1, 4], [2, 6]]",
+    "tree": "a level-order list, like [3, 9, 20, None, None, 15, 7]", "node": "the value of a node in the tree",
+    "graph": "for every node the list of its neighbours, like [[2], [1]]", "@pos": "the index the last node links back to, or -1",
+    "ops": 'a list of method names, like ["MinStack", "push", "top"]', "args": "a list with the arguments of every call, like [[], [5], []]",
+}
+
+
+def fits(v, t):
+    if t in ("int", "node", "@pos"):
+        return isinstance(v, int) and not isinstance(v, bool)
+    if t == "float":
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if t == "bool":
+        return isinstance(v, bool)
+    if t == "str":
+        return isinstance(v, str)
+    if t == "tree":
+        return isinstance(v, list) and all(x is None or fits(x, "int") for x in v) and (not v or v[0] is not None)
+    if t == "ops":
+        return isinstance(v, list) and all(isinstance(x, str) for x in v)
+    if t == "args":
+        return isinstance(v, list) and all(isinstance(x, list) for x in v)
+    if t == "graph":
+        return fits(v, "int[][]") and all(1 <= x <= len(v) for row in v for x in row)
+    inner = "int" if t == "list" else "list" if t == "list[]" else t[:-2] if t.endswith("[]") else None
+    return inner is not None and isinstance(v, list) and all(fits(x, inner) for x in v)
+
+
+def read_value(text, t):
+    text = text.strip()
+    try:
+        words = re.sub(r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(null|true|false)\b""",
+                       lambda m: m.group(1) or {"null": "None", "true": "True", "false": "False"}[m.group(2)], text)
+        v = json.loads(json.dumps(ast.literal_eval(words)))         # tuples become lists
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+        if t == "str" and text[:1] not in "\"'":
+            return text                                              # text without quotes is fine
+        raise ValueError
+    if t == "str" and not isinstance(v, str):
+        return text
+    if not fits(v, t):
+        raise ValueError
+    return v
+
+
+def read_args(sig, texts, limit=1500):
+    """One text per parameter -> the test arguments. Raises ValueError with a message for the learner."""
+    sig = parse_sig(sig) if isinstance(sig, str) else sig
+    out = []
+    for (name, t), text in zip(sig["params"], texts):
+        nice = "pos" if t == "@pos" else name
+        if len(text) > limit:
+            raise ValueError(f"`{nice}` is too long for a step-by-step picture. Use a smaller input.")
+        try:
+            out.append(read_value(text, t))
+        except ValueError:
+            raise ValueError(f"`{nice}` should be {TYPE_HELP.get(t, t)}.") from None
+    types_ = [t for _, t in sig["params"]]
+    for i, t in enumerate(types_):
+        if t == "@pos" and not -1 <= out[i] < max(1, len(out[types_.index("list")])):
+            raise ValueError("`pos` must be -1 or an index of the list.")
+        if t == "node" and out[i] not in out[types_.index("tree")]:
+            raise ValueError(f"`{sig['params'][i][0]}` must be a value in the tree.")
+        if t == "ops":
+            if len(out[0]) != len(out[1]):
+                raise ValueError("Both lists need the same length: one list of arguments for every call.")
+            if not out[0] or out[0][0] != sig["cls"]:
+                raise ValueError(f'The first call must be "{sig["cls"]}" (the constructor).')
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Judging a learner's solution
+# ---------------------------------------------------------------------------
+def attempt(ns, sig, args, want, how):
+    """One test with its own stdout. Returns {ok, out | err, ms, print}."""
+    out, res = Out(), {}
+    with contextlib.redirect_stdout(out):
+        t = time.perf_counter()
+        try:
+            res["out"] = call(ns, sig, args)
+            res["ms"] = round((time.perf_counter() - t) * 1000, 2)
+            res["ok"] = same(res["out"], want, how, args)
+        except BaseException as e:  # noqa: B902
+            res.setdefault("ms", round((time.perf_counter() - t) * 1000, 2))
+            res["err"], res["ok"] = describe(e), False
+    res["print"] = out.getvalue()
+    return res
+
+
+def check(code, sig, how, ref, ex, edge, gen=None, big=None, runs=200, tell=None):
+    """Judge like LeetCode: examples, awkward inputs, random inputs against our
+    own solution (smallest failing one is reported) and one large input."""
+    sig = parse_sig(sig) if isinstance(sig, str) else sig
+    tell = tell or (lambda d: None)
+    res = {"tests": [], "random": 0, "how": HOW_TEXT.get(how)}
+    out = Out()
+    with contextlib.redirect_stdout(out):
+        try:
+            ns = load(code)
+            entry(ns, sig)
+        except BaseException as e:  # noqa: B902
+            return {**res, "load": describe(e), "ok": False, "print": out.getvalue()}
+    known = [{"label": f"Example {i + 1}", **e} for i, e in enumerate(ex)] + [{**e} for e in edge]
+    for e in known:
+        tell({"stage": "tests", "label": e["label"], "args": e["args"], "want": e["out"], "tests": res["tests"]})
+        r = attempt(ns, sig, e["args"], e["out"], how)
+        res["tests"].append({"label": e["label"], "args": e["args"], "want": e["out"], **r})
+    bad = next((t for t in res["tests"] if not t["ok"]), None)
+    if bad:
+        return {**res, "ok": False, "fail": bad}
+    ref_ns = load(ref)
+    if gen:
+        seen, inputs = set(), []
+        for seed in range(runs):
+            a = generate(gen, seed)
+            k = json.dumps(a)
+            if a is not None and k not in seen:
+                seen.add(k)
+                inputs.append((len(k), seed, a))
+        inputs.sort(key=lambda x: x[:2])
+        t0 = time.perf_counter()
+        for _, _, a in inputs:
+            want = call(ref_ns, sig, a)
+            tell({"stage": "random", "label": "a random input", "args": a, "want": want, "done": res["random"], "of": len(inputs), "tests": None})
+            r = attempt(ns, sig, a, want, how)
+            if not r["ok"]:
+                return {**res, "ok": False, "fail": {"label": "random input", "args": a, "want": want, **r}}
+            res["random"] += 1
+            if time.perf_counter() - t0 > 4:
+                break
+    if big:
+        a = generate(big, 0)
+        t = time.perf_counter()
+        want = call(ref_ns, sig, a)
+        ref_ms = round((time.perf_counter() - t) * 1000, 2)
+        tell({"stage": "big", "label": "a large input", "size": size_of(a), "ref_ms": ref_ms, "random": res["random"], "tests": None})
+        r = attempt(ns, sig, a, want, how)
+        res["big"] = {"ok": r["ok"], "ms": r["ms"], "ref_ms": ref_ms, "size": size_of(a), **({"err": r["err"]} if "err" in r else {})}
+    res["ok"] = True
+    return res
+
+
+def size_of(args):
+    """'20,000 numbers' for the large test."""
+    best = max(args, key=lambda a: len(a) if hasattr(a, "__len__") else 0)
+    if not hasattr(best, "__len__"):
+        return f"n = {best:,}" if isinstance(best, int) else str(best)
+    n = len(best)
+    if isinstance(best, str):
+        return f"{n:,} letters"
+    if n and isinstance(best[0], list) and best[0] and all(isinstance(r, list) and len(r) == len(best[0]) for r in best) and len(best[0]) > 3:
+        return f"{n:,} × {len(best[0]):,} cells"
+    return f"{n:,} items"
+
+
+def picture(sig, args, view=None):
+    """A one-step trace that only shows the input (for the Examples tab)."""
+    sig = dict(parse_sig(sig) if isinstance(sig, str) else sig, ret="int")
+    names = [n for n, t in sig["params"] if t != "@pos"]
+    tr = trace_run(f"class Solution:\n    def {sig['fn']}(self, {', '.join(names)}):\n        return 0", sig, args, {}, view)
+    tr["steps"], tr["calls"], tr["marks"] = tr["steps"][:1], [], []
+    tr.pop("args", None)
+    return tr
+
+
+# ---------------------------------------------------------------------------
+# Requests from the page (JSON in, JSON out)
+# ---------------------------------------------------------------------------
+def serve(text, tell=None):
+    q = json.loads(text)
+    kind = q.pop("kind")
+    say = (lambda d: tell(json.dumps(d))) if tell else None
+    try:
+        if kind == "args":
+            res = {"args": read_args(q["sig"], q["texts"], q.get("limit", 1500))}
+        elif kind == "run":
+            res = run_one(q["code"], q["sig"], q["args"])
+            if "ref" in q:
+                res["want"] = call(load(q["ref"]), parse_sig(q["sig"]), q["args"])
+                if "out" in res:
+                    res["ok"] = same(res["out"], res["want"], q.get("how", "eq"), q["args"])
+        elif kind == "check":
+            res = check(tell=say, **q)
+        elif kind == "trace":
+            notes = {int(k): v for k, v in (q.get("notes") or {}).items()}
+            res = trace_run(q["code"], q["sig"], q["args"], notes, q.get("view"), q.get("max", 600))
+            if "ref" in q:
+                q["want"] = [call(load(q["ref"]), parse_sig(q["sig"]), q["args"])]
+            if "want" in q:
+                res["want"], res["good"] = q["want"][0], "out" in res and same(res["out"], q["want"][0], q.get("how", "eq"), q["args"])
+        elif kind == "ping":
+            res = {"python": sys.version.split()[0]}
+        else:
+            import coach
+            res = coach.serve(kind, q, say)
+    except (Missing, SyntaxError) as e:
+        res = {"load": describe(e)}
+    except ValueError as e:
+        res = {"bad": str(e)}
+    return json.dumps(res, ensure_ascii=False, default=str)
