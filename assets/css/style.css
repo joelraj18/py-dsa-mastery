@@ -1055,6 +1055,12 @@ pre.py { tab-size: 4; }
 .ed-keys { display: none; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .ed-keys button { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 7px; padding: 5px 10px; font-size: 13px; }
 @media (pointer: coarse) { .ed-keys { display: flex; } .ed-main pre, .ed-main textarea, .ed-gut span { font-size: 14px; } }
+/* iPhone and iPad zoom into a field with smaller text when you tap it */
+@supports (-webkit-touch-callout: none) {
+  textarea, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { font-size: 16px !important; }
+  .ed-main pre, .ed-main textarea, .ed-gut span { font-size: 16px !important; }
+  .coach-level select { font-weight: 500; letter-spacing: -.02em; padding: 3px 0 3px 6px; }
+}
 .try-ed { margin-bottom: 10px; }
 .try-in { margin-top: 14px; }
 .try-state { font-size: 13px; color: var(--muted); }

@@ -620,7 +620,7 @@
     const SKIP = /^(first|search|with|names?|that|list|average|bits|memory|extra)$/i;
     const names = g.n.split(/\s*[/()]\s*/).map((x) => x.trim()).filter((x) => x.length > 1).concat(g.n.split(/[\s/()…,]+/).filter((w) => w.length > 3 && !SKIP.test(w)));
     let d = g.d.replace(/`/g, "");
-    names.sort((a, b) => b.length - a.length).forEach((n) => { d = d.replace(new RegExp(`(?<!\\w)${reEsc(n)}(?:e?s)?(?!\\w)`, "gi"), "___"); });
+    names.sort((a, b) => b.length - a.length).forEach((n) => { d = d.replace(new RegExp(`(^|\\W)${reEsc(n)}(?:e?s)?(?!\\w)`, "gi"), "$1___"); });
     const words = (x) => x.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
     const others = shuffle(GLOSS.filter((o) => o.k !== g.k && !words(o.n).some((w) => words(g.n).includes(w)))).slice(0, 3);
     const opts = shuffle([g].concat(others));
