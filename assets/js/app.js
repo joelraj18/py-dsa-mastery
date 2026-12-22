@@ -244,6 +244,7 @@
 
     const fresh = !rendered[view];
     if (fresh || view === "review" || view === "group") { rendered[view] = true; RENDER[view](); }
+    if (view === "visuals" && arg) drawViz(arg);
 
     if (prob) {
       if (!fresh) { rerenderProblem(arg); renderRoadmapFilters(); applyFilters(); }
@@ -378,7 +379,7 @@
         <button class="check" data-done="${p.id}" title="Mark solved" aria-label="Mark ${esc(p.title)} as solved" aria-pressed="${done}">${CHECK}</button>
         <span class="p-idx">${p.week}.${p.idx}</span>
         <div class="p-main">
-          <button class="p-title" aria-expanded="${open}">${esc(label(p))}</button>
+          <h3 class="p-h"><button class="p-title" aria-expanded="${open}">${esc(label(p))}</button></h3>
           <div class="p-sub">${p.revision ? `<span class="tag">spaced repetition</span>` : `<span class="plat" style="--gc:var(--grp${TOPIC_GRP[p.topic]})">${esc(p.topic)}</span>${tags}`}</div>
         </div>
         <span class="diff ${p.diff}">${p.diff}</span>
@@ -390,6 +391,13 @@
     </div>`;
   }
 
+  // a concept picture. Wide ones stay reachable with the keyboard each time they are drawn again
+  function showViz(box, v) {
+    const reach = () => window.PYDSA_VIZ.reach(box);
+    v.render(box); reach();
+    new MutationObserver(reach).observe(box, { childList: true, subtree: true });
+    if (window.ResizeObserver) new ResizeObserver(reach).observe(box);
+  }
   const COACH_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 8.5h7M8.5 11.5h4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   function coachBtn(p) {
     const n = window.PYDSA_COACH ? window.PYDSA_COACH.count(p.id) : 0;
@@ -484,7 +492,7 @@
       else if (kind === "examples") LAB.mountExamples(el, p);
       else if (kind === "concepts") {
         el.innerHTML = p.vizAll.map((id) => `<div class="concept"><h4>${esc(VIZ_BY_ID[id].title)}</h4><p class="blurb">${md(VIZ_BY_ID[id].blurb)}</p><div class="viz-body" data-cviz="${id}"></div></div>`).join("");
-        $$("[data-cviz]", el).forEach((box) => VIZ_BY_ID[box.dataset.cviz].render(box));
+        $$("[data-cviz]", el).forEach((box) => showViz(box, VIZ_BY_ID[box.dataset.cviz]));
       }
     });
   }
@@ -581,8 +589,14 @@
           ${probs.length && v.id !== "v-bigo" ? `<div class="used-in" style="margin-top:14px">Practice: ${probs.map((q) => `<a class="rchip" href="#p/${q.id}/viz">${esc(label(q))}</a>`).join("")}</div>` : ""}
         </article>`;
       }).join("")}`;
-    VISUALS.forEach((v) => v.render($(`[data-viz="${v.id}"]`, el)));
+    vizLeft = VISUALS.slice(); drawViz(VISUALS[1].id);
+    const rest = () => { if (!vizLeft.length) return; drawNext(); setTimeout(rest, 0); };
+    setTimeout(rest, 0);
   }
+  // the pictures are drawn one after the other, so a slow phone stays usable. A link to one needs those above it first
+  let vizLeft = [];
+  const drawNext = () => { const v = vizLeft.shift(); showViz($(`[data-viz="${v.id}"]`), v); };
+  function drawViz(id) { while (vizLeft.some((v) => v.id === id)) drawNext(); }
 
   /* =======================================================================
      REVIEW (flashcards)
@@ -819,6 +833,7 @@
   $("#theme-toggle").addEventListener("click", () => {
     const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
+    $('meta[name="theme-color"]').content = next === "dark" ? "#161920" : "#ffffff";      // the browser's own bar on a phone
     try { localStorage.setItem("pydsa.theme", next); } catch (e) { /* private mode */ }
   });
 
@@ -926,4 +941,8 @@
   $(".skip").addEventListener("click", (e) => { e.preventDefault(); const m = $("#app"); m.tabIndex = -1; m.focus(); });
   route();
   updateProgress();
+  // sw.js keeps a copy of the site for the times without a connection (not when you save data, and not on a local server)
+  if (navigator.serviceWorker && location.protocol === "https:" && !(navigator.connection && navigator.connection.saveData))
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => { /* the site works without it */ }));
+  $("#loading").remove(); $(".footer").hidden = false;      // the footer waits until the page is filled, so it doesn't jump. index.html checks it too
 })();

@@ -6,6 +6,9 @@
   <title>Python DSA Mastery: 10-Week Roadmap</title>
   <meta name="description" content="93 LeetCode problems in 10 weeks, from arrays to dynamic programming: clear Python solutions, a step-by-step visualizer for every one, Python that runs in your browser, patterns to remember, a voice coach and a study-group board.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path d='M32 15L15 47M32 15l17 32' stroke='%232563eb' stroke-width='6'/><circle cx='32' cy='14' r='10' fill='%232563eb'/><circle cx='15' cy='48' r='10' fill='%232563eb'/><circle cx='49' cy='48' r='9' fill='white' stroke='%232563eb' stroke-width='5'/></svg>">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#ffffff">
   <link rel="stylesheet" href="assets/css/style.css">
   <script>
     // apply saved theme before paint (avoids a flash)
@@ -14,7 +17,13 @@
       try { t = localStorage.getItem('pydsa.theme'); } catch (e) { /* private mode */ }
       if (!t) t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
+      if (t === 'dark') document.querySelector('meta[name="theme-color"]').content = '#161920';
     })();
+    // the site didn't start (a file didn't arrive): say so instead of showing an empty page
+    window.addEventListener('load', function () {
+      if (!document.querySelector('.footer').hidden) return;
+      document.getElementById('app').innerHTML = '<p class="nojs" role="alert">This page didn’t load completely. Check your connection, then <a href="">load it again</a>.</p>';
+    });
   </script>
 </head>
 <body>
@@ -27,8 +36,8 @@
       </a>
       <nav class="tabs" aria-label="Sections">
         <a href="#roadmap"  data-tab="roadmap">Roadmap</a>
-        <a href="#patterns" data-tab="patterns" aria-label="Code to Remember"><span class="tl">Code to Remember</span><span class="ts">Code</span></a>
-        <a href="#visuals"  data-tab="visuals" aria-label="Visualizations"><span class="tl">Visualizations</span><span class="ts">Visuals</span></a>
+        <a href="#patterns" data-tab="patterns"><span class="tl">Code to Remember</span><span class="ts">Code</span></a>
+        <a href="#visuals"  data-tab="visuals"><span class="tl">Visualizations</span><span class="ts">Visuals</span></a>
         <a href="#review"   data-tab="review">Review</a>
         <a href="#group"    data-tab="group">Group</a>
       </nav>
@@ -50,6 +59,8 @@
   </header>
 
   <main id="app">
+    <p class="nojs" id="loading">Loading…</p>
+    <noscript><p class="nojs">This site needs JavaScript. Please switch it on in your browser.</p></noscript>
     <section id="view-roadmap"  class="view" hidden></section>
     <section id="view-patterns" class="view" hidden></section>
     <section id="view-visuals"  class="view" hidden></section>
@@ -58,7 +69,7 @@
   </main>
 
   <!-- floating timer -->
-  <div id="timer" class="timer" hidden>
+  <div id="timer" class="timer" role="region" aria-label="Timer" hidden>
     <div class="timer-label" id="timer-label">Timer</div>
     <div class="timer-time" id="timer-time">25:00</div>
     <div class="timer-actions">
@@ -70,7 +81,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <footer class="footer">
+  <footer class="footer" hidden>
     <p>Progress, stars, notes and your code are saved in your browser. Every solution here was run on the examples, on awkward inputs and on 300 random inputs. Problem names belong to LeetCode. The task texts are short summaries: read the full text there.
       <button id="export-btn" class="linklike">Export progress</button> ·
       <button id="import-btn" class="linklike">Import</button><input id="import-file" type="file" accept="application/json,.json" aria-label="File with exported progress" hidden> ·
@@ -78,22 +89,21 @@
     </p>
   </footer>
 
-  <script src="assets/js/config.js"></script>
-  <script src="assets/js/store.js"></script>
-  <script src="assets/js/data.js"></script>
-  <script src="assets/js/patterns.js"></script>
-  <script src="assets/js/py-src.js"></script>
-  <script src="assets/js/py.js"></script>
-  <script src="assets/js/viz.js"></script>
-  <script src="assets/js/lab.js"></script>
-  <script src="assets/js/visuals.js"></script>
-  <script src="assets/js/visuals2.js"></script>
-  <script src="assets/js/visuals3.js"></script>
-  <script src="assets/js/group.js"></script>
-  <script src="assets/js/coach-data.js"></script>
-  <script src="assets/js/coach-check.js"></script>
-  <script src="assets/js/coach-ai.js"></script>
-  <script src="assets/js/coach.js"></script>
-  <script src="assets/js/app.js"></script>
+  <script src="assets/js/config.js" defer></script>
+  <script src="assets/js/store.js" defer></script>
+  <script src="assets/js/data.js" defer></script>
+  <script src="assets/js/patterns.js" defer></script>
+  <script src="assets/js/py.js" defer></script>
+  <script src="assets/js/viz.js" defer></script>
+  <script src="assets/js/lab.js" defer></script>
+  <script src="assets/js/visuals.js" defer></script>
+  <script src="assets/js/visuals2.js" defer></script>
+  <script src="assets/js/visuals3.js" defer></script>
+  <script src="assets/js/group.js" defer></script>
+  <script src="assets/js/coach-data.js" defer></script>
+  <script src="assets/js/coach-check.js" defer></script>
+  <script src="assets/js/coach-ai.js" defer></script>
+  <script src="assets/js/coach.js" defer></script>
+  <script src="assets/js/app.js" defer></script>
 </body>
 </html>

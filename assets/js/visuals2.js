@@ -95,7 +95,7 @@
       const race = document.createElement("div"); race.className = "cv-gap"; el.appendChild(race);
       const drawRace = () => {
         const kinds = [["random", "random order"], ["up", "already sorted"], ["back", "backwards"]], n = 1000;
-        race.innerHTML = `<div class="mini-label" style="margin-bottom:6px">Comparisons for 1,000 numbers</div>` + table(["", ...kinds.map((k) => k[1])], [["merge", "Merge sort"], ["quick", "Quick sort, last number as pivot"], ["insert", "Insertion sort"]].map(([a, t]) => [t, ...kinds.map(([k]) => num(count(a, make(k, n))))])) + `<p class="viz-foot">Quick sort with a fixed pivot is terrible on sorted lists: every split is 0 to n − 1. **A random pivot fixes that.** Python's <code>sorted()</code> is a clever merge sort that spots parts already in order: a sorted list costs it only n − 1 comparisons.</p>`.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+        race.innerHTML = `<div class="mini-label" style="margin-bottom:6px">Comparisons for 1,000 numbers</div>` + table(["Sort", ...kinds.map((k) => k[1])], [["merge", "Merge sort"], ["quick", "Quick sort, last number as pivot"], ["insert", "Insertion sort"]].map(([a, t]) => [t, ...kinds.map(([k]) => num(count(a, make(k, n))))])) + `<p class="viz-foot">Quick sort with a fixed pivot is terrible on sorted lists: every split is 0 to n − 1. **A random pivot fixes that.** Python's <code>sorted()</code> is a clever merge sort that spots parts already in order: a sorted list costs it only n − 1 comparisons.</p>`.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
       };
       onSeg(el, "algo", (v) => { S.algo = v; P.load(); });
       on(el, "new", (k) => { S.a = make(k, 10); P.load(); });

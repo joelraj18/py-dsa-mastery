@@ -1,6 +1,6 @@
 /* =========================================================================
    Python in the browser: Pyodide inside a web worker.
-   The worker loads assets/py/*.py (bundled as py-src.js) and answers JSON
+   The worker gets assets/py/*.py (bundled as py-src.js) and answers JSON
    requests: run, check, trace, args… A worker can be stopped at any time, so
    an endless loop in your code never freezes the page.
    ========================================================================= */
@@ -45,6 +45,12 @@
   const queue = [], fns = new Set();
   const set = (s, t) => { state = s; text = t || ""; fns.forEach((f) => { try { f(state, text); } catch (e) { /* a panel that is gone */ } }); };
 
+  // the Python files of this site. Only people who run code need them
+  const source = () => (window.PYDSA_PYSRC ? Promise.resolve() : new Promise((ok, no) => {
+    const s = document.createElement("script"); s.src = "assets/js/py-src.js"; s.onload = ok;
+    s.onerror = () => { s.remove(); no(new Error("a file of this site didn't arrive")); };
+    document.head.appendChild(s);
+  }));
   function boot() {
     if (ready) return ready;
     ready = new Promise((ok, no) => {
@@ -76,7 +82,7 @@
           next();
         }
       };
-      w.postMessage({ boot: { base: BASE, src: window.PYDSA_PYSRC } });
+      source().then(() => { if (w === worker) w.postMessage({ boot: { base: BASE, src: window.PYDSA_PYSRC } }); }, (e) => { clearTimeout(slow); fail(e.message); });
     });
     ready.catch(() => {});
     return ready;

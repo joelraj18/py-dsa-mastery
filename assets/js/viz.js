@@ -226,6 +226,11 @@
      Pictures. Each returns HTML for one structure.
      ===================================================================== */
   const card = (title, body, opts = {}) => `<figure class="dv ${opts.cls || ""}"><figcaption>${title}${opts.sub ? ` <span>${opts.sub}</span>` : ""}</figcaption><div class="dv-scroll" data-s="${esc(opts.s || title)}">${body}</div></figure>`;
+  // a picture that is wider than its place: reachable with Tab, and then the arrow keys scroll it
+  const reach = (root) => root.querySelectorAll(".dv-scroll, .vt-wrap").forEach((x) => {
+    if (x.scrollWidth > x.clientWidth + 4) { x.tabIndex = 0; x.setAttribute("role", "group"); x.setAttribute("aria-label", "Wide picture, scrolls sideways"); }
+    else if (x.tabIndex === 0) ["tabindex", "role", "aria-label"].forEach((a) => x.removeAttribute(a));
+  });
   const cap = (name, it) => `<code>${esc((it && it.label) || name)}</code>`;
 
   function drawArr(C, e) {
@@ -917,6 +922,7 @@
         const at = x.querySelector('[data-here="1"]') || x.querySelector(".dv-p");
         if (at && x.scrollWidth > x.clientWidth + 4) { const a = at.getBoundingClientRect(), b = x.getBoundingClientRect(); if (a.left < b.left + 20 || a.right > b.right - 20) x.scrollLeft += a.left - b.left - b.width / 2; }
       });
+      reach(pic);
       if (was) flip(pic, was, Math.min(420, 420 / speed));
       let end = "";
       const say = (x) => esc(cut(o.show ? o.show(x) : J(x).replace(/,/g, ", ").replace(/null/g, "None").replace(/true/g, "True").replace(/false/g, "False"), 160));
@@ -954,7 +960,10 @@
       else if (g === "first") { stop(); show(0); }
       else { stop(); show(cur + +g, true); }
     };
+    let wide = false;          // you went to a wide picture with Tab (not with a click)
+    const onFocus = (e) => { wide = e.target.matches(".dv-scroll:focus-visible"); };
     const onKey = (e) => {
+      if (wide) return;
       if (e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target !== scrub) return;
       const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (e.target === scrub && k) return;
@@ -965,12 +974,14 @@
     };
     el.addEventListener("click", onClick);
     el.addEventListener("keydown", onKey);
+    el.addEventListener("focusin", onFocus);
     scrub.addEventListener("input", () => { stop(); show(+scrub.value, true); });
     el.querySelector(".dv-speed").addEventListener("change", (e) => { speed = +e.target.value; try { localStorage.setItem("pydsa.speed", speed); } catch (x) { /* private mode */ } });
     show(o.start || 0);
-    return { go: show, stop, destroy() { stop(); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.innerHTML = ""; } };
+    if (root.ResizeObserver) new ResizeObserver(() => reach(pic)).observe(pic);      // the chat opened next to it, the phone was turned, …
+    return { go: show, stop, destroy() { stop(); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.removeEventListener("focusin", onFocus); el.innerHTML = ""; } };
   }
 
-  root.PYDSA_VIZ = { mountPlayer, draw, replay, txt, cellText, md, esc };
+  root.PYDSA_VIZ = { mountPlayer, reach, draw, replay, txt, cellText, md, esc };
   if (typeof module !== "undefined" && module.exports) module.exports = root.PYDSA_VIZ;
 })(typeof window !== "undefined" ? window : globalThis);
