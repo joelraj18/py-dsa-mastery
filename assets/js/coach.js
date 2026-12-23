@@ -1297,11 +1297,13 @@
   }
   const growFacts = (g, p, c, code) => { const s = closest(p, c.tech, code); return `SPEED: ${growText(g).replace(/\*\*/g, "")} Measured: ${(g.points || []).map((x) => `${x.size}: ${msText(x.ms)}${x.ref != null ? ` (reference ${msText(x.ref)})` : ""}`).join("; ")}. ${c.speed === "slow" && CK.costRank(s.time) <= CK.costRank(p.sols[0].time) ? `The code is slower than the known solutions${GROWN(g, c.tech) ? `, about ${GROWN(g, c.tech)}` : ""}` : `The code looks like the known solution "${s.label}" (${costOf(s)})`}; the best known is ${costOf(p.sols[0])}.`; };
   const NO_CODE = { check: ["check", "Check my code"], perf: ["review", "Speed review"], read: ["read", "Read my code"] };
+  // the chat is narrow: a comment at the end of a long line goes above it, or nobody would see it
+  const narrow = (code) => code.replace(/^( *)(\S.*?) {2,}(#.*)$/gm, (line, ind, a, note) => (line.length > 44 ? `${ind}${note}\n${ind}${a}` : line));
   // short answers that need no check and no model
   const QUICK = {
     viz: () => ({ t: "The **▶ Visualize** tab runs the solution line by line, on an example or on an input of your own. To step through **your** code, press **Visualize my code** in **Try it**.", acts: [["tab:viz", "▶ Visualize"], ["tab:try", "Open Try it"]] }),
     next: (p) => nextNote(p) || { t: "You've solved everything that practises the same ideas. The **Review** page shows what's due next." },
-    howto: (p, text) => { const t = howto(p, text); return { t: `**${t.title}**, from **Code to Remember**:\n\`\`\`python\n${t.blocks[0].code}\n\`\`\``, acts: [["pat:" + t.id, "Open the whole template"]] }; },
+    howto: (p, text) => { const t = howto(p, text); return { t: `**${t.title}**, from **Code to Remember**:\n\`\`\`python\n${narrow(t.blocks[0].code)}\n\`\`\``, acts: [["pat:" + t.id, "Open the whole template"]] }; },
     about: (p) => ({ t: `I'm the coach for **${p.title}**. ${aiState() === "ready" ? "The answers come from an AI model that runs in your browser; what I say about your code comes from really running it." : "I work with rules, not with an AI model: I'm quick and I work offline, but I can't answer every question."} Ask in your own words, for example:\n- “explain the problem”\n- “give me a hint”\n- “why is my code wrong?”\n- “how fast is my code?”\n- “is there another way?”\n- “what is a hash map?”` }),
   };
   const argNames = (p) => (String(p.sig).match(/\w+(?=\s*:)/g) || []).map((x) => x.toLowerCase());
