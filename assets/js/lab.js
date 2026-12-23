@@ -93,6 +93,7 @@
       if (/never closed|unmatched|does not match/.test(m)) return "Count the brackets: every `(`, `[` and `{` needs its partner.";
       if (/Maybe you meant '=='|cannot assign/.test(m)) return "Use `==` to compare and `=` to store a value.";
       if (/unterminated/.test(m)) return "A quote is missing at the end of a text.";
+      if (/invalid (non-printable )?character/.test(m)) return "Python doesn't know this character. It often comes from copied text. Delete it and type it again.";
       return "Python can't read this line. Look for a missing `:` or bracket here or on the line above.";
     }
     if (t === "WrongKind") return /in a circle/.test(m) ? "Some node still points back to an older one. Set the last `next` (or the child) to `None`." : /more than once/.test(m) ? "Keep a dict from each old node to its copy, and look there before you make a new one." : "";
@@ -124,6 +125,11 @@
   const errorHTML = (e, p, bare) => e.type === "Missing" ? `<div class="lab-note">${esc(e.msg)}</div>` : `<div class="lab-err">${bare && e.type === "WrongKind" ? esc(e.msg.replace(/^./, (c) => c.toUpperCase())) : `<b>${e.type === "WrongKind" ? "Wrong kind of answer" : esc(e.type)}</b>${e.line ? ` on line ${e.line}` : ""}: ${esc(e.msg)}`}${errorHelp(e, p) ? `<small>${md(errorHelp(e, p))}</small>` : ""}</div>`;
 
   /* ---------------- code editor ---------------- */
+  // Phones type curly quotes and long dashes, and text copied from a document brings special spaces and tabs.
+  // Python can't read any of them, so they become the plain characters.
+  const ODD = /[\u2018-\u201f\u00a0\u2000-\u200d\u2010-\u2015\u2026\u202f\u205f\u2060\u2212\u3000\ufeff]|^ *\t/m;
+  const tidy = (t) => !ODD.test(t) ? t : t.replace(/[\u201c-\u201f]/g, '"').replace(/[\u2018-\u201b]/g, "'").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ")
+    .replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\u2026/g, "...").replace(/^[ \t]*\t[ \t]*/gm, (s) => " ".repeat([...s].reduce((n, c) => (c === "\t" ? n - (n % 4) + 4 : n + 1), 0)));
   function editor(host, o) {
     host.innerHTML = `
       <div class="ed">
@@ -156,7 +162,14 @@
       const col = ta.selectionStart - (ta.value.lastIndexOf("\n", ta.selectionStart - 1) + 1); put(" ".repeat(4 - (col % 4)));
     };
     const dedent = () => lines((ls) => ls.map((l) => l.replace(/^ {1,4}/, "")));
-    ta.addEventListener("input", changed);
+    ta.addEventListener("beforeinput", (e) => { if (e.data && e.cancelable && !e.isComposing && ODD.test(e.data)) { e.preventDefault(); put(tidy(e.data)); } });
+    // what the browser didn't announce (or didn't let us change) is put right afterwards
+    const typed = (e) => {
+      if (!e.isComposing && ODD.test(ta.value)) { const at = tidy(ta.value.slice(0, ta.selectionStart)).length; ta.value = tidy(ta.value); ta.setSelectionRange(at, at); }
+      changed();
+    };
+    ta.addEventListener("input", typed);
+    ta.addEventListener("compositionend", typed);
     ta.addEventListener("blur", () => (leave = false));
     ta.addEventListener("keydown", (e) => {
       const mod = e.ctrlKey || e.metaKey, v = ta.value, s = ta.selectionStart, line0 = v.lastIndexOf("\n", s - 1) + 1, before = v.slice(line0, s);
@@ -178,11 +191,11 @@
     });
     $(".ed-keys", host).addEventListener("mousedown", (e) => e.preventDefault());
     $(".ed-keys", host).addEventListener("click", (e) => { const b = e.target.closest("[data-ed]"); if (!b) return; ta.focus(); b.dataset.ed === "in" ? indent() : b.dataset.ed === "out" ? dedent() : document.execCommand && document.execCommand("undo"); });
-    ta.value = o.value || ""; paint();
+    ta.value = tidy(o.value || ""); paint();
     return {
       get: () => ta.value,
       set(v) { ta.focus(); ta.select(); put(v); if (ta.value !== v) { ta.value = v; changed(); } ta.setSelectionRange(v.length, v.length); },
-      load(v) { ta.value = v; bad = 0; paint(); },
+      load(v) { ta.value = tidy(v); bad = 0; paint(); },
       mark(line) { bad = line || 0; paint(); if (line) { const b = $(".bad", gut); if (b && b.scrollIntoView) b.scrollIntoView({ block: "nearest" }); } },
       focus: () => ta.focus(), ta,
     };
@@ -209,7 +222,7 @@
     });
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const msg = $(".lab-own-msg", el), texts = names.map((_, i) => form["a" + i].value);
+      const msg = $(".lab-own-msg", el), texts = names.map((_, i) => tidy(form["a" + i].value));
       msg.className = "lab-own-msg"; msg.textContent = PY.state === "ready" ? "" : "Starting Python…";
       PY.ask({ kind: "args", sig: p.sig, texts, limit: o.limit || 1500 }).then((r) => {
         if (r.bad) { msg.classList.add("bad"); msg.innerHTML = md(r.bad); return; }
@@ -422,5 +435,5 @@
     }).catch(() => loadFail(el, () => mountTry(el, p, o)));
   }
 
-  window.PYDSA_LAB = { slowThere, mountViz, mountTry, mountExamples, editor, highlight, val, argsText, resultText, data, runCheck, verdictHTML, errorHelp, errorHTML, savedCode, tryKey, store, failText, isDesign, esc, md, cut, HOW };
+  window.PYDSA_LAB = { tidy, slowThere, mountViz, mountTry, mountExamples, editor, highlight, val, argsText, resultText, data, runCheck, verdictHTML, errorHelp, errorHTML, savedCode, tryKey, store, failText, isDesign, esc, md, cut, HOW };
 })();

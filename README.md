@@ -32,7 +32,8 @@ No build step to use it, no dependencies: plain HTML/CSS/JS, so it runs straight
     *Visualize my code* steps through **your** code, and shows where a wrong answer goes wrong.
     When your code passes, one click copies it and opens the problem on LeetCode, so you can submit it there.
     Python runs in your browser ([Pyodide](https://pyodide.org), loaded from jsdelivr the first time you use it).
-    An endless loop is stopped, so it can't freeze the page.
+    An endless loop is stopped, so it can't freeze the page. Curly quotes, long dashes and tabs (from a phone's
+    keyboard or a copied document) are turned into what Python can read.
   - **Examples**: LeetCode's examples and the awkward inputs, with the answers, drawn as pictures.
   - **Concepts**: the interactive pictures that belong to this problem.
 
@@ -58,6 +59,9 @@ No build step to use it, no dependencies: plain HTML/CSS/JS, so it runs straight
   - **Coach** reacts to your approach (is it fast enough, what is missing, what would be better).
     **Interviewer** runs a mock interview: questions first, then your plan, code, tests and a score with stars.
     **Talk track** gives you the words to say at each step and rewrites your explanation.
+  - **Ask in your own words**, also without an AI model: "why is my code wrong?", "is this fast enough?", "I'm stuck",
+    "another hint pls", "is there a better way?", "can the list be empty?", "what is a heap?". If the coach can't answer
+    something, it says so instead of guessing.
   - **Check my code** runs your Python (from *Try it* or pasted into the chat) on the same tests. The coach only calls
     code right or wrong from these results, so it can't make up a verdict. After a failed check you see your answer
     next to the expected one, the input that breaks it, and *Step through it*.

@@ -697,9 +697,10 @@ def _repairs(s, add, put):
             blocks = [b for q in ast.walk(n) for b in (getattr(q, "body", None), getattr(q, "orelse", None)) if isinstance(b, list) and b and isinstance(b[0], ast.stmt)]
             for b in blocks:
                 end, pad = b[-1], indent(b[0].lineno)
-                if b[0].lineno == b[0].up.lineno or isinstance(end, (ast.Return, ast.Break, ast.Continue)):
+                top = getattr(b[0].up, "pattern", b[0].up).lineno       # a `case` only knows the line of its pattern
+                if b[0].lineno == top or isinstance(end, (ast.Return, ast.Break, ast.Continue)):
                     continue
-                where = f"the end of `{L[b[0].up.lineno - 1].strip()}`" if b is not getattr(b[0].up, "orelse", None) else "the end of the `else` part"
+                where = f"the end of `{L[top - 1].strip()}`" if b is not getattr(b[0].up, "orelse", None) else "the end of the `else` part"
                 for x in names[:6]:
                     for t in (f"{x} += 1", f"{x} -= 1", f"{x} = {x}.next"):
                         if not any(isinstance(q, (ast.AugAssign, ast.Assign)) and s.text(q) == t for q in b):

@@ -215,6 +215,8 @@
     edges: "List the awkward inputs worth testing for this problem as bullets, and say what the right answer is for each.",
     limits: "Say how big the input can be on LeetCode and what that means for the speed the solution needs, using the LIMITS given. Don't name the algorithm.",
     approach: "Review the learner's approach.",
+    ask: "Answer the learner's question in two or three plain sentences, using what you know about THIS problem. If the answer would give the solution away, give a small hint instead. No full code.",
+    "iv-repeat": "The learner asks you to repeat. Say your last question again in other words, and nothing else.",
     "iv-start": "Begin the mock interview now: briefly present the problem as an interviewer would, with one example, then ask if they have clarifying questions.",
     "iv-score": "The learner is done. Give the rubric scores now (1-5 each, one line of evidence each) and the top 2 improvements.",
     "iv-follow": "Ask one realistic follow-up question an interviewer would ask next for this problem.",
@@ -468,6 +470,31 @@
   const limitsLine = (p) => `${p.limits.join("; ")}.`;
   const offlineLimits = (p) => `**Limits on LeetCode:** ${limitsLine(p)}\n\n**What they tell you:** ${p.means}\n\nIn an interview nobody shows you these numbers. Ask: “How big can the input be?” The answer tells you how fast your code must be.`;
 
+  /* ---- a question in free words: what we know about the problem answers it, or we say that we can't ---- */
+  const CANT = (p) => `I'm the built-in coach, so I can't answer every question. For **${p.title}** I can explain the problem, give you hints, and check your code. The **Visualizer** tab shows every step of the solution. Or ask about a word (“what is a hash map?”), or tell me your idea in one or two sentences.`;
+  // what the problem's own questions, LeetCode's limits and the tested special cases say about it
+  function answersFor(p, text) {
+    const hit = asks(p).filter((x) => x.a && CK.overlap(text, x.q) >= 1), more = CK.aboutInput(p, dataOf(p).edge || [], text);
+    const L = (hit.length ? hit : more.facts).map((x) => `- *${x.q}* ${x.a}`);
+    if (more.back && !L.length) L.push(`- *The task says:* ${p.task}`);
+    more.cases.forEach((e) => { const [a, b] = io(p, e, 110); L.push(`- One of the tests, *${e.label}*: \`${a}\` → \`${b}\``); });
+    return L.join("\n");
+  }
+  function offlineAnswer(p, room, text) {
+    const d = CK.describe(p, text), why = /^(so |but |and |ok )*(why|how) (does|do|is|would|can|did) /i.test(text);
+    const seen = d.known || room.msgs.some((m) => m.intent === "solution" || (m.r === "check" && passed(m.check))) || (room.hint || 0) > 1;
+    if (why && seen && !d.slower && !/\b(slow|wrong|fail\w*)\b/i.test(text)) return `**Why it works:** ${p.idea}`;
+    // "is the list sorted?" is about the input, "can I sort it?" is an approach
+    const input = !/\b(i|we|you)\b/i.test(text) || /\b(sorted|assume|given|guaranteed|sure)\b/i.test(text) || !d.named.length;
+    if (input && p.limits && SIZE.test(text)) return offlineLimits(p);
+    const a = input && answersFor(p, text);
+    if (a) return `Good question, ask it in the interview too.\n${a}`;
+    if (d.known) return "";
+    const named = d.named.filter((k) => !CK.EXPLICIT[k] || CK.EXPLICIT[k].test(text));
+    if (named.length) return `None of the ways I know for this problem uses ${CK.list(named.map(CK.techName))}. That doesn't make it wrong: write it down and press **Check my code**, the tests will tell.\n\n**To think about:** ${firstQ(p)}`;
+    return CANT(p);
+  }
+
   /* ---- mock interview ---- */
   // answer the clarifying questions they asked, and name the ones they forgot
   function answerAsked(p, text) {
@@ -475,14 +502,14 @@
     if (p.limits && SIZE.test(text)) hit.push({ q: "How big can the input be?", a: limitsLine(p) });
     const line = (x) => `- *${x.q}* ${x.a}`;
     const L = [];
+    if (!hit.length) hit.push(...CK.aboutInput(p, dataOf(p).edge || [], text).facts);
     if (hit.length) L.push(`Good question${hit.length > 1 ? "s" : ""}.\n${hit.map(line).join("\n")}`);
     else L.push(/\?/.test(text) ? "Good question. Assume the friendliest case that fits the examples." : "You didn't ask anything yet, so let me help.");
     if (rest.length) L.push(`${hit.length ? "**You could also have asked:**" : "**Worth asking here:**"}\n${rest.map(line).join("\n")}`);
     return L.join("\n\n");
   }
-  // "thanks", "hi", "ok": a short answer, not feedback on an approach
-  const SMALL = /^(many )?(thanks?|thank you|thx|ty|cheers|hi|hello|hey|good (morning|afternoon|evening))\b.{0,24}$|^(ok(ay)?|cool|great|nice|got it|i see|alright|all right|perfect|yes|yeah|yep|no|nope|sure|good|fine|ready|wow)[\s.!]*$/i;
-  const LOST = /^(sorry,? )?(i )?(really )?(don'?t|do not|have no|no) (know|idea|clue|understand)\b.{0,40}$|^(idk|i'?m (lost|stuck|confused)|not sure)\b.{0,30}$/i;
+  const LOST = /^(sorry,? )?(i )?(really |honestly |just |still )*(don'?t|do not|have no|no) (know|idea|clue|understand|get (it|this|that))\b.{0,40}$|^(idk|not sure|((i'?m|i am) )?(really |still |totally |completely )*(lost|stuck|confused)|(this|it)('s| is) (too |very |so )?(hard|difficult))\b.{0,30}$/i;
+  const isLost = (text) => LOST.test(CK.spell(text));
   function smallTalk(p, room, text) {
     const lc = lastCheckMsg(room), hi = /^(hi|hello|hey|good [mae])/i.test(text), ta = /^(many )?(thank|thx|ty\b|cheers)/i.test(text);
     const next = room.mode === "interviewer" ? "For another round, press **Start the interview**. For one more question, press **Ask me a follow-up**."
@@ -490,35 +517,12 @@
       : lc && passed(lc.check) ? "Your last check passed. Say the idea and the cost once out loud, then go on to the next problem." : "Tell me your idea in one or two sentences, or press **Check my code** when you've written something.";
     return `${hi ? "Hello!" : ta ? "You're welcome." : "OK."} ${next}`;
   }
-  // short requests in the learner's own words do the same as the buttons
-  const THE = "(the|this) (problem|task|question)", CAN = "^(please |can (i|you) |could (i|you) |i'?d like |i (want|need) )?";
-  const TYPED = [
-    ["iv-score", /^(i'?m|i am|we'?re) (done|finished)$|^(score me|how did i do)\b/i, "interviewer"],
-    ["iv-follow", /\bfollow.?up/i, "interviewer"],
-    ["iv-start", /^(let'?s )?(start|begin)( the| an?)?( mock)?( interview)?$/i, "interviewer"],
-    ["hint", new RegExp(CAN + "((give|show) me |get |have )?(a |another |one more |the next |some )?hints?\\b.{0,12}$|^(next|another|more) hints?", "i")],
-    ["explain", new RegExp(CAN + "(explain|describe) (me )?" + THE + "|\\b(don'?t|do not) (understand|get) " + THE + "|^what does " + THE + " (mean|want|ask)", "i"), "coach talk"],
-    ["solution", new RegExp(CAN + "(show|give|tell|see) (me )?(the |a )?(full |whole )?(solution|answer)\\b.{0,12}$", "i"), "coach talk"],
-    ["quiz", /^quiz\b/i, "coach talk"],
-    ["bug", /^(spot|find) (the|a) bug\b/i, "coach"],
-    ["limits", new RegExp("^(what('?s| is| are)? |show me |tell me |give me |and )?(the )?(input )?(constraints?|limits?|input sizes?)( here| again| of (the|this) (input|problem))?$|^how (big|large|long) (can|is|are|could|does|will)\\b.{0,40}$|^(what|which) (speed|time complexity|big.?o) (do i|do we|should i|is) (need|aim|have|enough|expected|required)\\b", "i"), "coach talk"],
-    ["edges", /^(what |which |any |give me |show me )?(are )?(the |some )?(edge|corner|test|awkward) (cases?|inputs?)\b/i, "coach"],
-    ["perf", /^(how (fast|slow|good)|what('?s| is) the (time|speed|complexity|cost|big.?o)|speed|time complexity)\b.{0,24}\b(my|this) (code|solution|answer|approach)/i, "coach"],
-    ["alt", /\banother (way|solution|approach)\b.{0,14}$/i, "coach"],
-    ["follow", /^(give me )?(a |any |some )?(harder )?follow.?ups?\b/i, "coach"],
-    ["script", /^(give me )?(a |the )?script\b/i, "talk"],
-    ["score", /^score (me|my)\b/i, "talk"],
-  ];
-  function typedIntent(text, mode) {
-    const t = text.replace(/[\s.!?]+$/, ""); if (t.length > 70) return null;
-    const x = TYPED.find(([, re, modes]) => (!modes || modes.includes(mode)) && re.test(t));
-    return x ? x[0] : null;
-  }
   function offlineInterview(p, room, text, intent) {
     const d = dataOf(p), follow = p.follow && p.follow.length ? p.follow : ["How would you solve it another way?"];
     if (intent === "iv-score") { room.iv = 0; return offlineScore(p, room); }
     if (intent === "iv-follow") { room.fi = ((room.fi || 0) % follow.length) + 1; return `**Interviewer:** ${follow[room.fi - 1]}`; }
-    if (!intent && !room.iv && room.ivEnd && SMALL.test(text)) return smallTalk(p, room, text);
+    if (!intent && !room.iv && room.ivEnd && CK.isSmall(text)) return smallTalk(p, room, text);
+    if (intent === "iv-repeat" && room.iv) return `**Interviewer:** Of course. ${room.iv < 5 ? `${p.task}\n\n` : ""}${["", "What questions do you have before you start?", "Tell me your approach before you write any code.", "Write it, here or in the **Try it** tab. Then press **Check my code**.", "How would you test this? Give me two awkward inputs, and what your code returns for them.", follow[0]][room.iv]}`;
     if (intent === "iv-start" || !room.iv) {
       room.iv = 1; room.ivStart = Date.now(); room.ivEnd = null;
       const [a, b] = d.ex[0] ? io(p, d.ex[0]) : ["", ""];
@@ -526,7 +530,7 @@
     }
     if (room.iv > 1 && p.limits && text.length < 90 && /\?\s*$/.test(text) && SIZE.test(text)) return `**Interviewer:** ${limitsLine(p)} Now go on where you were.`;
     if (room.iv === 1) { room.iv = 2; return `**Interviewer:** ${answerAsked(p, text)}\n\nNow tell me your approach before you write any code.`; }
-    if (room.iv === 2 && LOST.test(text)) return `**Interviewer:** That's fine. Say the simplest way that works first, even if it's slow. Then we'll make it faster.\n\n**To think about:** ${firstQ(p)}`;
+    if (room.iv === 2 && isLost(text)) return `**Interviewer:** That's fine. Say the simplest way that works first, even if it's slow. Then we'll make it faster.\n\n**To think about:** ${firstQ(p)}`;
     if (room.iv === 2) { room.iv = 3; return `${offlineApproach(p, text)}\n\n**Interviewer:** OK, go ahead and write it, here or in the **Try it** tab. Then press **Check my code**.`; }
     if (room.iv === 3) { room.iv = 4; return "**Interviewer:** How would you test this? Give me two awkward inputs, and what your code returns for them."; }
     if (room.iv === 4) {
@@ -698,11 +702,12 @@
       `**Say it like this:** “${b.subtle ? "The examples still pass, but another input breaks it." : "One of the examples already fails."} The cause: ${cause}. I'd fix it and keep that input as a test.”`,
       `Bugs found: ${room.bugScore.r} of ${room.bugScore.t}. Press **Spot the bug** for another one.`].join("\n\n");
   }
-  function bugJudge(p, room, text) {
+  // help: a question about the puzzle, not an answer to it
+  function bugJudge(p, room, text, help) {
     const b = room.bug;
-    if (CK.foundBug(b, text)) return { t: bugReveal(p, room, b, "found") };
+    if (!help && CK.foundBug(b, text)) return { t: bugReveal(p, room, b, "found") };
     b.tries = (b.tries || 0) + 1;
-    if (b.tries < 3) return { t: b.tries === 1 ? `Not quite. Look closely at **${CK.BUG_AREA[b.id] || "each line"}**, and try the input \`${LAB.argsText(p, b.args, 120)}\` by hand.` : `Still not it. It's near **line ${b.line}**. What should that part do?`, acts: [["bug:reveal", "Show me the bug"]] };
+    if (b.tries < 3) return { t: b.tries === 1 ? `${help ? "" : "Not quite. "}Look closely at **${CK.BUG_AREA[b.id] || "each line"}**, and try the input \`${LAB.argsText(p, b.args, 120)}\` by hand.` : `${help ? "" : "Still not it. "}It's near **line ${b.line}**. What should that part do?`, acts: [["bug:reveal", "Show me the bug"]] };
     return { t: bugReveal(p, room, b, "reveal") };
   }
 
@@ -815,7 +820,7 @@
     if (intent === "alt") return offlineAlt(p, room);
     if (intent === "follow") return offlineFollow(p, room);
     if (intent === "tradeoffs") return offlineTradeoffs(p);
-    if (intent && /^hint/.test(intent)) return (room.mode === "interviewer" ? "**Interviewer:** Sure, here's a nudge. Tell me how it changes your plan.\n\n" : "") + offlineHint(p, room);
+    if (intent && /^hint/.test(intent)) return (room.mode === "interviewer" ? "**Interviewer:** Sure, here's a nudge. Tell me how it changes your plan.\n\n" : text && isLost(text) ? "That's fine, most people start there. Take it step by step.\n\n" : "") + offlineHint(p, room);
     if (room.mode === "interviewer" || /^iv-/.test(intent || "")) {
       const r = offlineInterview(p, room, text, intent);
       return m ? `${nextAfterCheck(p, m)}\n\n${r}` : r;
@@ -823,14 +828,14 @@
     if (intent === "edges") return offlineEdges(p);
     if (intent === "score") return offlineScore(p, room);
     if (m) return nextAfterCheck(p, m);
-    if (!intent && SMALL.test(text)) return smallTalk(p, room, text);
+    if (!intent && CK.isSmall(text)) return smallTalk(p, room, text);
     if (room.mode === "talk" || ["script", "opening", "stuck", "rewrite"].includes(intent)) {
       if (intent === "rewrite" || (room.mode === "talk" && text && !intent)) return `${offlineApproach(p, text)}\n\n${offlineTalk(p, "script")}`;
       return offlineTalk(p, intent === "opening" ? "opening" : intent === "stuck" ? "stuck" : "script");
     }
-    if (LOST.test(text)) return `That's fine, most people start there. Take it step by step.\n\n${offlineHint(p, room)}`;
-    if (text.length < 80 && /\bhint|stuck|help\b/i.test(text)) return offlineHint(p, room);
-    return offlineApproach(p, text);
+    if (intent === "mine") { const a = lastApproach(room); return a ? offlineApproach(p, a) : "Tell me your idea first, in one or two sentences: what do you store, what happens in each round, and what do you return at the end?"; }
+    if (isLost(text)) return `That's fine, most people start there. Take it step by step.\n\n${offlineHint(p, room)}`;
+    return (CK.isQuestion(text) && offlineAnswer(p, room, text)) || offlineApproach(p, text);
   }
   // the next step after a check (the card above it already shows the verdict)
   function nextAfterCheck(p, m) {
@@ -903,6 +908,7 @@
   const plain = (s) => String(s || "").replace(/```[\s\S]*?(```|$)/g, " (code on screen) ").replace(/[*`#_>]/g, "").replace(/\s+/g, " ").trim();
   // Python code in a message: a fenced block, or everything from the first `class` / `def` line on
   function extractCode(t) {
+    t = LAB.tidy(t);
     const f = /```(?:python|py)?[ \t]*\n?([\s\S]*?)```/i.exec(t);
     if (f) return /\bdef\b|\bclass\b/.test(f[1]) ? f[1].replace(/^\n+|\s+$/g, "") : "";
     const m = /(^|\n)((?:from|import) [^\n]+\n[\s\S]*?)?((?:class|def) +\w+[^\n]*:[ \t]*(?:\n|$|return\b)[\s\S]*)$/.exec(t);
@@ -1041,7 +1047,7 @@
     const ai = aiState();
     const lines = [
       `Hi! This is your room for **${cur.title}**. It stays in this browser until you clear its site data.`,
-      "- **Coach:** explain your approach (type or press the mic) and I'll say what works and what's missing.",
+      "- **Coach:** explain your approach (type or press the mic) and I'll say what works and what's missing. Or just ask: “give me a hint”, “why is my code wrong?”",
       "- **Interviewer:** a mock interview with questions, a follow-up and a score.",
       "- **Talk track:** how to say each step out loud.",
       "",
@@ -1248,8 +1254,30 @@
   }
   const growFacts = (g, p, c, code) => { const s = closest(p, c.tech, code); return `SPEED: ${growText(g).replace(/\*\*/g, "")} Measured: ${(g.points || []).map((x) => `${x.size}: ${msText(x.ms)}${x.ref != null ? ` (reference ${msText(x.ref)})` : ""}`).join("; ")}. ${c.speed === "slow" && CK.costRank(s.time) <= CK.costRank(p.sols[0].time) ? `The code is slower than the known solutions${GROWN(g, c.tech) ? `, about ${GROWN(g, c.tech)}` : ""}` : `The code looks like the known solution "${s.label}" (${costOf(s)})`}; the best known is ${costOf(p.sols[0])}.`; };
   const NO_CODE = { check: ["check", "Check my code"], perf: ["review", "Speed review"], read: ["read", "Read my code"] };
-  const READ_RE = /\b(read|narrate|walk\s+(me\s+)?through|translate|explain)\b[^.?!]{0,30}\b(my|this|the)\s+(code|solution|function|program)\b|\bwhat\s+does\s+(my|this)\s+(code|function|solution)\s+do\b/i;
-  const CHECK_RE = /^(please |can you |could you )?(check|test|run)\s+(my|this|the)\s+(code|solution|answer|function)\b|^(is|does) (my|this) (code|solution|answer) (right|correct|ok|work)/i;
+  // short answers that need no check and no model
+  const QUICK = {
+    viz: () => ({ t: "The **Visualizer** tab runs the solution line by line, on an example or on an input of your own. To step through **your** code, press **Visualize my code** in **Try it**.", acts: [["tab:viz", "▶ Open the Visualizer"], ["tab:try", "Open Try it"]] }),
+    next: (p) => nextNote(p) || { t: "You've solved everything that practises the same ideas. The **Review** page shows what's due next." },
+    about: (p) => ({ t: `I'm the coach for **${p.title}**. ${aiState() === "ready" ? "The answers come from an AI model that runs in your browser; what I say about your code comes from really running it." : "I work with rules, not with an AI model: I'm quick and I work offline, but I can't answer every question."} Ask in your own words, for example:\n- “explain the problem”\n- “give me a hint”\n- “why is my code wrong?”\n- “how fast is my code?”\n- “is there another way?”\n- “what is a hash map?”` }),
+  };
+  const argNames = (p) => (String(p.sig).match(/\w+(?=\s*:)/g) || []).map((x) => x.toLowerCase());
+  // the puzzle is what we're talking about right now: the last message still offers its answer
+  const puzzling = (rm) => { const m = rm.bug && rm.msgs.slice().reverse().find((x) => x.r !== "user"); return !!(m && (m.acts || []).some(([k]) => k === "bug:reveal")); };
+  // the last approach the learner described here
+  const lastApproach = (rm) => { const m = rm.msgs.slice().reverse().find((x) => x.r === "user" && (!x.intent || x.intent === "approach") && !CK.isSmall(x.t) && !isLost(x.t) && !CK.isQuestion(x.t) && !extractCode(x.t)); return m ? m.t : ""; };
+  // the wish behind a typed or spoken message; "it" only means the code when there is some
+  function wanted(p, rm, text) {
+    const w = CK.wish(text, rm.mode, argNames(p)), code = LAB.savedCode(p) || lastCheckMsg(rm);
+    if (puzzling(rm) && (w === "hint" || w === "more" || ((w === "check" || w === "bug") && !/\bmy\b/i.test(text) && CK.isQuestion(text)) || isLost(text))) return "bug-hint";
+    if (w === "mine") return !lastApproach(rm) && code ? "check" : w;
+    if ((w === "check" || w === "perf") && !code && !CK.namesCode(text)) return null;
+    if (w === "more") {
+      if (aiState() === "ready") return null;          // "go on" is for the model
+      const last = (rm.msgs.slice().reverse().find((x) => x.r === "user") || {}).intent;
+      return /^(hint|quiz|bug|follow|alt|next)$/.test(last || "") ? last : "hint";
+    }
+    return w === "small" ? null : w;
+  }
 
   async function send(text, opts = {}) {
     if (!cur || !room) return false;
@@ -1257,8 +1285,13 @@
     const p = cur, rm = room, post = (m, keep) => addMsg(m, keep, rm);
     let intent = opts.intent || null;
     text = (text || "").trim();
-    if (!intent && text && !opts.code) intent = typedIntent(text, rm.mode);
-    if (intent === "solution") return showSolution();
+    let code = opts.code || (text ? extractCode(text) : "");
+    if (!intent && text && !opts.code) {
+      // with code in the message, only the words around it count
+      const w = wanted(p, rm, code ? LAB.tidy(text).replace(code, " ").replace(/```\w*/g, " ") : text);
+      if (!code || /^(check|perf|read)$/.test(w || "")) intent = w;
+    }
+    if (intent === "solution") return showSolution(text);
     lastAct = Date.now(); nudged = 0;
     if (intent === "quiz") {
       post({ r: "user", t: text || CHIP_TEXT.quiz, intent });
@@ -1266,15 +1299,26 @@
       post({ r: "assistant", t: q.t, local: true, acts: q.acts });
       return;
     }
-    if (intent === "bug") return bugStart();
-    let code = opts.code || (text ? extractCode(text) : "");
-    if (!intent && rm.mode !== "interviewer" && READ_RE.test(text)) intent = "read";
-    else if (!intent && !code && CHECK_RE.test(text)) intent = "check";
+    if (intent === "bug") return bugStart(text);
+    if (intent === "bug-hint") {
+      post({ r: "user", t: text, intent });
+      const r = bugJudge(p, rm, text, true);
+      post({ r: "assistant", t: r.t, local: true, acts: r.acts });
+      if (!rm.bug) refreshProfile();
+      return;
+    }
+    if (QUICK[intent]) {
+      const r = QUICK[intent](p);
+      post({ r: "user", t: text, intent }); post({ r: "assistant", t: r.t, local: true, acts: r.acts });
+      return speak(r.t);
+    }
     if (NO_CODE[intent] && !code) {
       code = LAB.savedCode(p) || "";
       if (!code && intent !== "check") { const lc = lastCheckMsg(rm); if (lc) code = lc.code; }
+      if (!code && intent === "read" && text && !/\bmy\b/i.test(text)) return showSolution(text);      // "explain the solution"
       if (!code) {
         const [verb, chip] = NO_CODE[intent];
+        if (text) post({ r: "user", t: text, ui: true }, false);
         post({ r: "assistant", t: `There's no code to ${verb} yet. Write it in the **Try it** tab (or paste it here), then press **${intent === "read" && rm.mode === "talk" ? "Narrate my code" : chip}** again.`, local: true, ui: true, acts: [["tab:try", "Open Try it"]] }, false);
         return;
       }
@@ -1358,11 +1402,11 @@
   }
 
   // "Spot the bug": the solution with one tested mistake in it (made when the site was built)
-  async function bugStart() {
+  async function bugStart(said) {
     const p = cur, rm = room;
     if (practiceLocked(p) && !checksOf(rm).some((m) => m.check.ok)
       && !(await confirmDialog("Practice mode is on", "The puzzle is the solution with one small bug in it, so it gives most of the answer away. Solve the problem first, or show it anyway?", "Show the puzzle", "Not yet"))) return;
-    addMsg({ r: "user", t: CHIP_TEXT.bug, intent: "bug" }, true, rm);
+    addMsg({ r: "user", t: said || CHIP_TEXT.bug, intent: "bug" }, true, rm);
     const all = dataOf(p).bugs || [], key = (b) => b.at + ":" + b.id;
     if (!all.length) { addMsg({ r: "assistant", t: "There's no puzzle for this problem. Try **Awkward inputs** or **Solve it another way** instead.", local: true }, true, rm); return; }
     let left = all.filter((b) => !(rm.bugsDone || []).includes(key(b))), again = false;
@@ -1382,7 +1426,8 @@
     if (rm.mode === "interviewer" && !rm.ivStart && intent !== "iv-score") { rm.ivStart = Date.now(); rm.ivEnd = null; }
     if (intent === "iv-score" || intent === "score") { recordScore(p, rm); refreshProfile(); }
     tickClock();
-    if (!intent && rm.mode === "coach" && text && !SMALL.test(text) && !LOST.test(text)) aiIntent = "approach";
+    if (intent === "mine") aiIntent = "approach";
+    else if (!intent && rm.mode === "coach" && text && !CK.isSmall(text) && !isLost(text)) aiIntent = CK.isQuestion(text) && !CK.describe(p, text).known ? "ask" : "approach";
     // tools with a fixed answer: the rules decide, the model (if any) only presents it
     if (intent === "alt") {
       const t = offlineAlt(p, rm);
@@ -1407,7 +1452,8 @@
       return aiReply(p, rm, aiIntent, ctx);
     }
     const t = offlineReply(p, rm, text, intent, m, ctx);
-    addMsg({ r: "assistant", t, offline: true, ...(ctx.pic != null ? { pic: ctx.pic } : {}) }, true, rm);
+    const acts = t === CANT(p) ? [["do:explain", "Explain the problem"], ["do:hint", "Give me a hint"], ["do:check", "Check my code"]] : undefined;
+    addMsg({ r: "assistant", t, offline: true, acts, ...(ctx.pic != null ? { pic: ctx.pic } : {}) }, true, rm);
     speak(t);
   }
   async function aiReply(p, rm, intent, ctx = {}) {
@@ -1424,7 +1470,7 @@
       m.t = guardSpoilers(p, rm, final || m.t || "(no reply)", intent, asked);
     } catch (e) {
       if (/^hint/.test(intent || "")) rm.hint = Math.max(0, (rm.hint || 1) - 1); // offlineHint counts it again
-      m.t = (m.t ? m.t + "\n\n" : "") + `_The model stopped: ${e.message}. The built-in coach answers this one._\n\n` + offlineReply(p, rm, lastUserText(rm), intent && (intent === "approach" ? null : intent.replace(/\d$/, "")), null, ctx);
+      m.t = (m.t ? m.t + "\n\n" : "") + `_The model stopped: ${e.message}. The built-in coach answers this one._\n\n` + offlineReply(p, rm, lastUserText(rm), intent && (/^(approach|ask)$/.test(intent) ? null : intent.replace(/\d$/, "")), null, ctx);
       m.offline = true;
       updateStatus();
     } finally {
@@ -1449,10 +1495,10 @@
   const lastUserText = (rm = room) => { for (let i = rm.msgs.length - 1; i >= 0; i--) if (rm.msgs[i].r === "user") return rm.msgs[i].t; return ""; };
   const lastCheckMsg = (rm = room) => { for (let i = rm.msgs.length - 1; i >= 0; i--) if (rm.msgs[i].r === "check") return rm.msgs[i]; return null; };
 
-  async function showSolution() {
+  async function showSolution(said) {
     const p = cur, rm = room;
     if (practiceLocked(p) && !(await confirmDialog("Practice mode is on", "This shows the full solution. Try a hint first, or show it anyway?", "Show solution", "Give me a hint"))) return send("", { intent: "hint" });
-    addMsg({ r: "user", t: "Show me the solution.", intent: "solution" }, true, rm);
+    addMsg({ r: "user", t: said || "Show me the solution.", intent: "solution" }, true, rm);
     const s = p.sols[0];
     addMsg({ r: "assistant", local: true, t: `**${s.label}** (${costOf(s)}):\n\`\`\`python\n${s.code}\n\`\`\`\n**Why it works:** ${p.idea}\n\n${p.sols.length > 1 ? `The **Solution** tab also has: ${p.sols.slice(1).map((x) => lower(x.label)).join(", ")}. ` : ""}Now close this, wait a minute, and write it again from memory while you explain each line out loud.`, acts: [["tab:viz", "▶ Watch it run"]] }, true, rm);
   }
@@ -1867,6 +1913,7 @@
       if (act) {
         const k = act.dataset.act;
         if (k.startsWith("level:")) return setLevel(k.slice(6));
+        if (k.startsWith("do:")) return send("", { intent: k.slice(3) });
         if (k.startsWith("tab:")) { const t = k.slice(4), p = cur; if (window.innerWidth < 1180) close(); if (APP().openTab) APP().openTab(p.id, t); return; }
         if (k.startsWith("term:")) {
           const g = gloss(k.slice(5)); if (!g || busy || streaming) return;
@@ -1993,7 +2040,7 @@
     setSolves(o) { Object.keys(solves).forEach((k) => delete solves[k]); Object.assign(solves, cleanSolves(o)); savedSolves.save(); }, asks,
     mergeSolves(o) { Object.entries(o || {}).forEach(([id, t]) => (Array.isArray(t) ? t : []).forEach((x) => { if (byId(id) && x > 1e12) addSolve(id, x); })); },
     // for tests
-    _: { guardSpoilers, extractCode, mdToHTML, buildMessages, systemPrompt, sessionLine, historyLine, offlineReply, offlineApproach, offlineHint, offlineExplain, offlineTerm, offlinePerf, offlineAlt, offlineTalk, offlineTradeoffs, offlineScore, offlineInterview, nextAfterCheck, typedIntent, termsIn, isTermQ, quizQuestion, quizAnswer, bugJudge, plantBug, voiceStats, deliveryNote, buildProfile, refreshProfile,
+    _: { guardSpoilers, extractCode, mdToHTML, buildMessages, systemPrompt, sessionLine, historyLine, offlineReply, offlineApproach, offlineHint, offlineExplain, offlineTerm, offlinePerf, offlineAlt, offlineTalk, offlineTradeoffs, offlineScore, offlineInterview, nextAfterCheck, wanted, offlineAnswer, termsIn, isTermQ, quizQuestion, quizAnswer, bugJudge, plantBug, voiceStats, deliveryNote, buildProfile, refreshProfile,
       tickClock, fixNote, fixShow, nextProblem, nextNote, drillFor, dueInfo, dueList, rubricSummary, scoreRows, pickChallenge, closest, challengeNote, growText, readText, slim, loadRoom, saveRoom, deleteRoom, setLevel, working, lvl, room: () => room, solves },
   };
 })();
