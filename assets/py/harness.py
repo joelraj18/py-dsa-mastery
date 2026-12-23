@@ -701,7 +701,7 @@ def name_of(node):
 
 class Info:
     """One statement (for a compound statement: just its header)."""
-    __slots__ = ("kind", "first", "last", "body", "end", "node", "test", "cond", "subs", "look", "targets", "iters", "simple", "text", "top")
+    __slots__ = ("kind", "first", "last", "body", "end", "node", "test", "cond", "subs", "look", "targets", "iters", "gets", "moves", "simple", "text", "top")
 
 
 def header_nodes(stmt):
@@ -766,30 +766,36 @@ def analyse(code):
         for child in ast.iter_child_nodes(node):
             subs_of(child, out, look)
 
-    def loop_sources(target, it):
-        """for x in nums / enumerate(nums) / zip(a, b) … -> [(array, label, how)]"""
+    def loop_sources(target, it, gets):
+        """for x in nums / enumerate(nums) / zip(a, b) … -> [(array, label, how, start)], and in gets which names a cell goes into"""
         out = []
 
-        def add(t, src, off=None):
+        def add(t, src, pointer=True):
             if isinstance(src, ast.Call) and isinstance(src.func, ast.Name) and src.func.id == "reversed" and src.args:
-                if name_of(src.args[0]):
-                    out.append((name_of(src.args[0]), seg(t), "back", None))
+                rec = name_of(src.args[0]) and (name_of(src.args[0]), seg(t), "back", None)
             elif isinstance(src, ast.Subscript) and isinstance(src.slice, ast.Slice) and src.slice.step is None and name_of(src.value):
                 lo = src.slice.lower
-                if lo is None or is_pure(lo):
-                    out.append((name_of(src.value), seg(t), "fwd", lo and compiled(lo)))
-            elif name_of(src):
-                out.append((name_of(src), seg(t), "fwd", None))
+                rec = (lo is None or is_pure(lo)) and (name_of(src.value), seg(t), "fwd", lo and compiled(lo))
+            else:
+                rec = name_of(src) and (name_of(src), seg(t), "fwd", None)
+            names = [n.id for n in ast.walk(t) if isinstance(n, ast.Name) and n.id != "_"]
+            if rec:
+                if pointer:
+                    out.append(rec)
+                gets.append((rec[0], names, rec[2], rec[3]))
+            elif isinstance(src, ast.Call) and isinstance(src.func, ast.Attribute) and src.func.attr in ("items", "keys") and name_of(src.func.value):
+                if isinstance(t, ast.Name) if src.func.attr == "keys" else isinstance(t, ast.Tuple) and len(t.elts) == 2 and isinstance(t.elts[0], ast.Name):
+                    gets.append((name_of(src.func.value), names, src.func.attr, None))
 
         if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.args:
             fid = it.func.id
             if fid == "enumerate" and isinstance(target, ast.Tuple) and len(target.elts) == 2:
                 i, x = target.elts
                 src = it.args[0]
-                if name_of(src) and isinstance(i, ast.Name) and len(it.args) == 1 and not it.keywords:
+                known = bool(name_of(src)) and isinstance(i, ast.Name) and len(it.args) == 1 and not it.keywords
+                if known:
                     ptrs.setdefault(name_of(src), {}).setdefault(i.id, 0)
-                else:
-                    add(x, src)
+                add(x, src, not known)
                 return out
             if fid == "zip" and isinstance(target, ast.Tuple) and len(target.elts) == len(it.args):
                 for t, s in zip(target.elts, it.args):
@@ -802,6 +808,111 @@ def analyse(code):
                 return out
         add(target, it)
         return out
+
+    # -- which value goes where: "x = nums[i]" takes it from a cell to a variable --
+    def place(e):
+        """Something that has a place in the picture: ("v", variable), ("c", list or dict, index codes) or ("n", code of a node)."""
+        if name_of(e):
+            return ("v", name_of(e))
+        if isinstance(e, ast.Subscript):
+            if isinstance(e.slice, ast.Slice):                  # path[:] is a copy of path
+                return ("v", name_of(e.value)) if name_of(e.value) and not (e.slice.lower or e.slice.upper or e.slice.step) else None
+            idx, base = [], e
+            while isinstance(base, ast.Subscript):
+                idx.insert(0, base.slice)
+                base = base.value
+            if name_of(base) and all(is_pure(i) and not isinstance(i, ast.Slice) for i in idx):
+                return ("c", name_of(base), [compiled(i) for i in idx])
+        if isinstance(e, ast.Attribute) and e.attr in ("val", "next", "left", "right") and is_pure(e):
+            return ("n", compiled(e.value if e.attr == "val" else e))
+        if isinstance(e, ast.Call):
+            f, a = e.func, e.args
+            if isinstance(f, ast.Attribute) and name_of(f.value) and len(a) < 3 and all(is_pure(x) for x in a):
+                if f.attr in ("pop", "popleft"):                # an item is taken out
+                    return ("c", name_of(f.value), [compiled(a[0] if a else ast.Constant(0 if f.attr == "popleft" else -1))]) + (() if a else (f.attr,))
+                if f.attr == "get" and a:
+                    return ("c", name_of(f.value), [compiled(a[0])])
+                if f.attr == "copy" and not a:
+                    return ("v", name_of(f.value))
+            if a and name_of(a[0]):
+                fn = getattr(f, "attr", None) or getattr(f, "id", None)
+                if fn == "heappop":
+                    return ("c", name_of(a[0]), [compiled(ast.Constant(0))])
+                if fn in ("list", "tuple") and isinstance(f, ast.Name) or fn == "join" and isinstance(f.value, ast.Constant):
+                    return ("v", name_of(a[0]))
+        return None
+
+    def made_of(e):
+        """What goes into a calculation: [(source text, place, True for a cell or a node)]"""
+        p = place(e)
+        if p:
+            return [(seg(e), p, p[0] != "v")]
+        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Mult) and any(isinstance(x, ast.List) for x in (e.left, e.right)):
+            return []                                           # [0] * n
+        if isinstance(e, (ast.Tuple, ast.List)):                # path + [x]
+            return [(t, q, True) for a in e.elts for t, q, _ in made_of(a)]
+        if isinstance(e, (ast.BinOp, ast.UnaryOp)) or isinstance(e, ast.Call) and getattr(e.func, "id", None) in ("abs", "min", "max", "int", "str", "ord", "chr"):
+            return [q for a in (e.args if isinstance(e, ast.Call) else ast.iter_child_nodes(e)) for q in made_of(a)]
+        return []
+
+    def sources(e):
+        """The places a value comes from. With more than two, plain variables are left out: it would get crowded."""
+        if isinstance(e, (ast.Tuple, ast.List)):                # every part goes in on its own
+            return [q for a in e.elts for q in sources(a)]
+        found = {t: (q, sure) for t, q, sure in made_of(e)}
+        return [q for q, sure in found.values() if sure or len(found) < 3]
+
+    def choices(e):
+        """("of", [(code, sources)]): max(a, b) has several, and later we see which one it was. ("if", code, yes, no) for a if c else b."""
+        if isinstance(e, ast.IfExp) and is_pure(e):
+            return ("if", compiled(e.test), choices(e.body), choices(e.orelse))
+        args = [e]
+        if isinstance(e, ast.BoolOp) and is_pure(e):
+            args = e.values
+        elif isinstance(e, ast.Call) and getattr(e.func, "id", None) in ("min", "max") and len(e.args) > 1 and not e.keywords and is_pure(e) and not any(isinstance(a, ast.Starred) for a in e.args):
+            args = e.args
+        return ("of", [(compiled(a) if len(args) > 1 else None, sources(a)) for a in args])
+
+    def moves_of(s):
+        """[(target, choices, index expression of a dict key)] of one statement."""
+        out = []
+
+        def pair(t, v):
+            if isinstance(t, (ast.Tuple, ast.List)):
+                if isinstance(v, (ast.Tuple, ast.List)) and len(v.elts) == len(t.elts):
+                    for a, b in zip(t.elts, v.elts):
+                        pair(a, b)
+                elif (place(v) or " ")[0] == "c":               # r, c = queue.popleft()
+                    one = ("of", [(None, [place(v)])])
+                    out.extend((("v", name_of(a)), one, None) for a in t.elts if name_of(a) and name_of(a) != "_")
+                return
+            inside = v.args[0] if isinstance(v, ast.Call) and getattr(v.func, "attr", None) == "deque" or isinstance(v, ast.Call) and getattr(v.func, "id", None) == "deque" and len(v.args) == 1 else v
+            if name_of(t) and isinstance(inside, ast.List):     # queue = deque([root])
+                out.extend((("l", name_of(t), i), choices(a), None) for i, a in enumerate(inside.elts[:4]))
+                return
+            p = None if getattr(t, "attr", None) in ("next", "left", "right") else place(t)      # there an arrow moves, no value
+            if p:
+                out.append((p, choices(v), t.slice if p[0] == "c" and len(p[2]) == 1 else None))
+
+        if isinstance(s, ast.Assign):
+            for t in s.targets:
+                pair(t, s.value)
+        elif isinstance(s, ast.AnnAssign) and s.value:
+            pair(s.target, s.value)
+        elif isinstance(s, ast.AugAssign):
+            pair(s.target, s.value)
+        elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call):
+            f, a = s.value.func, s.value.args
+            fn = getattr(f, "attr", None) or getattr(f, "id", None)
+            box = name_of(f.value) if isinstance(f, ast.Attribute) else None
+            if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Subscript) and fn in ("append", "add") and len(a) == 1 and place(f.value):
+                p = place(f.value)                              # groups[key].append(word)
+                out.append((p, choices(a[0]), f.value.slice if len(p[2]) == 1 else None))
+            elif box and fn in ("append", "appendleft", "add") and len(a) == 1:
+                out.append((("a", box, fn, compiled(a[0]) if is_pure(a[0]) else None), choices(a[0]), None))
+            elif fn in ("heappush", "heapreplace", "heappushpop") and len(a) == 2 and name_of(a[0]) and is_pure(a[1]):
+                out.append((("a", name_of(a[0]), "heap", compiled(a[1])), choices(a[1]), None))
+        return [m[:2] + (place(m[2]) if m[2] is not None else None,) for m in out]
 
     def visit(stmts, top, parent_line):
         for s in stmts:
@@ -822,14 +933,18 @@ def analyse(code):
                 info.body = None
                 info.last = s.end_lineno
             info.test = info.cond = None
-            info.targets, info.iters = [], []
+            info.targets, info.iters, info.gets = [], [], []
+            try:
+                info.moves = moves_of(s)
+            except Exception:                                   # only the flying values are lost
+                info.moves = []
             info.text = seg(s) if not comp else ""
             if isinstance(s, (ast.If, ast.While)):
                 info.test = seg(s.test)
                 info.cond = compiled(s.test) if is_pure(s.test) else None
             if isinstance(s, ast.For):
                 info.targets = [n.id for n in ast.walk(s.target) if isinstance(n, ast.Name)]
-                info.iters = loop_sources(s.target, s.iter)
+                info.iters = loop_sources(s.target, s.iter, info.gets)
             info.subs, info.look = [], []
             state["ret"] = info.kind == "return"
             for n in header_nodes(s):
@@ -1023,6 +1138,122 @@ class Tracer:
                 continue
         return reads, writes, looks
 
+    def locate(self, p, frame, new=False):
+        """A place from the code with today's index values: "x", ["nums", 3] or {"n": node}. None if there is nothing there."""
+        ev = lambda c: eval(c, frame.f_globals, dict(frame.f_locals))  # noqa: E731
+        if p[0] == "v":
+            return p[1]
+        if p[0] == "n":
+            v = ev(p[1])
+            return {"n": self.enc.oid(v)} if hasattr(v, "val") else None
+        box, rec = ev(p[1]), [p[1]]
+        for n, code in enumerate(p[2]):
+            k = ev(code)
+            if isinstance(box, dict):
+                if k not in box and not (new and n == len(p[2]) - 1):
+                    return None
+            elif isinstance(k, int) and isinstance(box, (list, str, tuple, collections.deque)):
+                k = int(k) + (len(box) if k < 0 else 0)
+                if not 0 <= k < len(box):
+                    return None
+            else:
+                return None
+            rec.append(self.enc.enc(k, []))
+            if n < len(p[2]) - 1:
+                box = box[k]
+        return rec
+
+    def before(self, info, frame):
+        """Where the values are before a statement runs: [target, [(value, sources)], new key]"""
+        out, gone = [], {}
+        for to, ch, key in info.moves:
+            try:
+                while ch[0] == "if":
+                    ch = ch[2] if self.ev(ch[1], frame) else ch[3]
+                opts = []
+                for code, srcs in ch[1]:
+                    places = []
+                    for p in srcs:
+                        q = self.locate(p, frame)
+                        if q is not None and len(p) > 3:        # b, a = stack.pop(), stack.pop(): the second one is further down
+                            again = gone.setdefault(p[1], [])
+                            if id(p) not in again:
+                                again.append(id(p))
+                            q[1] += again.index(id(p)) * (1 if p[3] == "popleft" else -1)
+                            q = q if 0 <= q[1] < len(self.ev(p[1], frame)) else None
+                        if q is not None:
+                            places.append(q)
+                    opts.append((self.ev(code, frame) if code else None, places))
+                rec = item = None
+                if to[0] == "l":
+                    rec = [to[1], to[2]]
+                elif to[0] != "a":
+                    rec = self.locate(to, frame, True)
+                    if rec is None:
+                        continue
+                elif to[3]:
+                    item = self.ev(to[3], frame)
+                fresh = None
+                if key is not None and isinstance(self.ev(to[1], frame), dict):         # d[x] = …: a new key comes from x
+                    fresh = self.locate(key, frame) if self.ev(to[2][0], frame) not in self.ev(to[1], frame) else None
+                out.append((to, rec, item, opts, fresh))
+            except Exception:
+                continue
+        return out
+
+    def travel(self, info, frame, known, cond, fid):
+        """After the statement: [[to, from], …], and [to, from, 1] for the key of a new dict entry."""
+        out = []
+        for to, rec, item, opts, fresh in known:
+            try:
+                if to[0] == "a":
+                    box = self.ev(to[1], frame)
+                    if isinstance(box, (set, frozenset)):
+                        if to[3] is None:
+                            continue
+                        rec = [to[1], self.enc.enc(item, [])]
+                    elif isinstance(box, (list, collections.deque)):
+                        at = {"append": len(box) - 1, "appendleft": 0}.get(to[2])
+                        if at is None:
+                            at = next((i for i, x in enumerate(box) if x is item or x == item), None)
+                            if at is None:
+                                continue
+                        rec = [to[1], at]
+                    else:
+                        continue
+                if len(opts) > 1:
+                    now = self.ev(to[1], frame) if to[0] == "v" else None
+                    if to[0] == "c":
+                        now = self.ev(to[1], frame)
+                        for code in to[2]:
+                            now = now[self.ev(code, frame)]
+                    elif to[0] == "a":
+                        now = item
+                    opts = [o for o in opts if o[0] is now or o[0] == now][:1]
+                for _, srcs in opts:
+                    out += [m for m in ([rec, s] for s in srcs if s != rec) if m not in out]
+                if fresh is not None:
+                    out.append([rec, fresh, 1])
+            except Exception:
+                continue
+        if info.kind == "for" and cond:
+            for arr, names, how, lo in info.gets:
+                try:
+                    box = self.ev(arr, frame)
+                    if isinstance(box, (dict, set, frozenset)):         # the key is what the (first) variable holds now
+                        key = [arr, self.enc.enc(self.ev(names[0], frame), [])]
+                        out.append([names[0], key, 2])
+                        out += [[nm, key] for nm in names[1:]]
+                    elif how in ("items", "keys"):
+                        continue
+                    elif isinstance(box, (list, str, tuple, collections.deque)):
+                        n = self.loops.get((fid, info.first), 0)
+                        i = len(box) - 1 - n if how == "back" else (self.ev(lo, frame) if lo else 0) + n
+                        out += [[nm, [arr, i]] for nm in names if 0 <= i < len(box)]
+                except Exception:
+                    continue
+        return out[:6]
+
     def snapshot(self, frame, fid, step, extra=None):
         """Record the variables that changed since this frame was last shown."""
         now, todo, changed = {}, [], {}
@@ -1161,7 +1392,7 @@ class Tracer:
             key = (fid, info.first)
             inside = p and info.first <= p["line"] <= info.end and p["info"] is not info or (p and p["info"] is info)
             self.loops[key] = self.loops.get(key, -1) + 1 if inside else 0
-        self.pending[fid] = {"info": info, "line": info.first, "r": r, "w": w, "q": q, "cond": cond, "exc": False}
+        self.pending[fid] = {"info": info, "line": info.first, "r": r, "w": w, "q": q, "m": self.before(info, frame), "cond": cond, "exc": False}
 
     def finish(self, frame, fid, next_line, ret=None, returned=False):
         """The statement that was running has finished: record it as a step."""
@@ -1183,6 +1414,9 @@ class Tracer:
         for key in ("r", "w", "q"):
             if p[key]:
                 step[key] = p[key]
+        moves = self.travel(info, frame, p["m"], cond, fid)
+        if moves:
+            step["m"] = moves
         if cond is not None:
             step["c"] = 1 if cond else 0
         if returned:
