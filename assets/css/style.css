@@ -87,6 +87,9 @@ code, pre, kbd { font-family: var(--mono); }
 h1, h2, h3, h4 { line-height: 1.25; margin: 0; }
 button { font: inherit; color: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
+/* while the scripts are loading, the introduction of the page you came for is visible already */
+:root[data-first="roadmap"] #view-roadmap, :root[data-first="patterns"] #view-patterns,
+:root[data-first="visuals"] #view-visuals, :root[data-first="review"] #view-review { display: block !important; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ===================== Top bar ===================== */
@@ -628,7 +631,8 @@ body.coach-open .timer { right: 458px; }
 @media (max-width: 980px) {
   .roadmap, .pat-layout { grid-template-columns: minmax(0, 1fr); }
   .sidebar, .pat-toc { position: static; max-height: none; }
-  .searching .view-head, .searching .sidebar { display: none; }
+  .searching .sidebar { display: none; }
+  .searching .view-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; }  /* screen readers still find the page's heading */
   .week-nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px; }
   .pat-toc { display: none; }
 }

@@ -159,9 +159,10 @@ problem's old data in place. `python3 tools/build.py lc1` checks one problem onl
   and two lines in `sw.js`.
 - **Running and tracing Python:** `assets/py/harness.py` (the tests, the recorder) and `assets/py/coach.py` (warnings,
   one-change fixes, bug puzzles, speed, code in plain English). The build tool and the browser use the same two files.
-- **Site:** `assets/js/app.js` (pages), `store.js` (saving, also with several tabs open), `lab.js` (Visualize, Try it,
-  Examples), `viz.js` (draws the step-through), `py.js` (starts and stops Python), `visuals.js` / `visuals2.js` /
-  `visuals3.js` (concept pictures), `group.js` + `config.js` (group and sync), `sw.js` (the copy for offline use).
+- **Site:** `index.html` (frame and the introductions of the pages), `assets/js/app.js` (pages), `store.js` (saving, also
+  with several tabs open), `lab.js` (Visualize, Try it, Examples), `viz.js` (draws the step-through), `py.js` (starts
+  and stops Python), `visuals.js` / `visuals2.js` / `visuals3.js` (concept pictures), `group.js` + `config.js` (group
+  and sync), `sw.js` (the copy for offline use).
   The build also refreshes the list of files in `sw.js`: run it after changing any file of the site, so that people who
   are offline get the change too.
 - **Coach:** `coach.js` (chat, offline coach, prompts), `coach-check.js` (understands what you say),

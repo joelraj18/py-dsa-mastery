@@ -318,14 +318,15 @@
       ${due ? `<a class="btn" href="#review/due">↻ ${due} due for review</a>` : ""}`;
   }
 
+  // The introduction of a page stands in index.html, so that it's there before the scripts are.
+  function fill(el, html) {
+    const head = $(".view-head", el);
+    el.innerHTML = html;
+    if (head) el.prepend(head);
+  }
   function renderRoadmap() {
     const el = $("#view-roadmap");
-    el.innerHTML = `
-      <div class="view-head">
-        <h1>10-week roadmap: arrays → dynamic programming</h1>
-        <p>${LC.length} LeetCode problems in learning order, then ${ALL.length - LC.length} revision slots. Click a problem for the key idea, clear Python solutions, a <b>step-by-step visualizer</b> that runs the code line by line,
-        and an editor that checks your own solution in the browser. Tick it when you can write it from memory. Turn on <b>Practice mode</b> to hide solutions until you've tried.</p>
-      </div>
+    fill(el, `
       <div class="roadmap">
         <aside class="sidebar">
           <div>
@@ -346,7 +347,7 @@
           <div class="hits" id="hits" hidden></div>
           <div id="weeks"></div>
         </div>
-      </div>`;
+      </div>`);
     renderRoadmapFilters();
     renderProblemLists();
     // week links scroll without changing the hash route
@@ -536,12 +537,7 @@
     const el = $("#view-patterns");
     const usedIn = (id) => LC.filter((p) => p.patterns.includes(id));
     const byGroup = (g) => PATTERNS.filter((p) => p.group === g.name);
-    el.innerHTML = `
-      <div class="view-head">
-        <h1>Code to remember</h1>
-        <p>The ${PATTERNS.length} templates behind all ${LC.length} problems, colour-coded by family. Learn the <b>signals</b> (words in a question that should make you think of a pattern)
-        and the code. Each card links to the problems that use it. Every template was run and tested.</p>
-      </div>
+    fill(el, `
       <div class="grp-legend">${GROUPS.map((g, i) => `<a class="gl" style="--gc:var(--grp${i})" href="#patterns/grp-${i}"><span class="gcode">${g.code}</span>${esc(g.name)}<span class="gn">${byGroup(g).length}</span></a>`).join("")}</div>
       <div class="side-title">In every interview: eight steps</div>
       <div class="checklist">${window.CHECKLIST.map(([t, d]) => `<div class="check-item"><b>${esc(t)}</b>${esc(d)}</div>`).join("")}</div>
@@ -566,7 +562,7 @@
             </article>`;
           }).join("")}`).join("")}
         </div>
-      </div>`;
+      </div>`);
   }
 
   /* =======================================================================
@@ -574,12 +570,7 @@
      ======================================================================= */
   function renderVisuals() {
     const el = $("#view-visuals");
-    el.innerHTML = `
-      <div class="view-head">
-        <h1>Visualizations</h1>
-        <p>Interactive pictures of the ideas that are hard to “see” from code alone. Click, drag, change the data.
-        Every problem also has its own <b>▶ Visualize</b> tab that runs its solution line by line.</p>
-      </div>
+    fill(el, `
       <div class="viz-nav">${VISUALS.map((v) => `<a class="rchip viz" href="#visuals/${v.id}">${esc(v.title)}</a>`).join("")}</div>
       ${VISUALS.map((v) => {
         const probs = LC.filter((p) => p.vizAll.includes(v.id));
@@ -590,7 +581,7 @@
           <div class="viz-body" data-viz="${v.id}"></div>
           ${probs.length && v.id !== "v-bigo" ? `<div class="used-in" style="margin-top:14px">Practice: ${probs.map((q) => `<a class="rchip" href="#p/${q.id}/viz">${esc(label(q))}</a>`).join("")}</div>` : ""}
         </article>`;
-      }).join("")}`;
+      }).join("")}`);
     vizLeft = VISUALS.slice(); drawViz(VISUALS[1].id);
     const rest = () => { if (!vizLeft.length) return; drawNext(); setTimeout(rest, 0); };
     setTimeout(rest, 0);
@@ -625,11 +616,7 @@
     if (!ui.reviewId || !reviewPool().some((p) => p.id === ui.reviewId)) pickRandom();
     const p = ui.reviewId && BY_ID[ui.reviewId];
     const opt = ([v, t]) => `<option value="${esc(v)}" ${ui.reviewPool === v ? "selected" : ""}>${esc(t)}</option>`;
-    el.innerHTML = `
-      <div class="view-head">
-        <h1>Review</h1>
-        <p>Flashcard drill. Read the task and say the pattern, the plan and the cost out loud. Then reveal the key idea and the solution, and compare.</p>
-      </div>
+    fill(el, `
       ${window.PYDSA_COACH && window.PYDSA_COACH.reviewHTML ? window.PYDSA_COACH.reviewHTML() : ""}
       <div class="review-wrap">
         <div class="review-controls">
@@ -662,7 +649,7 @@
           </div>
         </div>` : `<div class="flash-card empty">Nothing in this pool. Pick another one above.</div>`}
         <div class="review-stats">${reviewPool().length} problem${reviewPool().length === 1 ? "" : "s"} in this pool.</div>
-      </div>`;
+      </div>`);
   }
 
   const RENDER = { roadmap: renderRoadmap, patterns: renderPatterns, visuals: renderVisuals, review: renderReview, group: () => GROUP && GROUP.render() };
@@ -946,5 +933,5 @@
   // sw.js keeps a copy of the site for the times without a connection (not when you save data, and not on a local server)
   if (navigator.serviceWorker && location.protocol === "https:" && !(navigator.connection && navigator.connection.saveData))
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => { /* the site works without it */ }));
-  $("#loading").remove(); $(".footer").hidden = false;      // the footer waits until the page is filled, so it doesn't jump. index.html checks it too
+  document.documentElement.removeAttribute("data-first"); $("#loading").remove(); $(".footer").hidden = false;      // the footer waits until the page is filled, so it doesn't jump. index.html checks it too
 })();
