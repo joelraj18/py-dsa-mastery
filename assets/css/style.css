@@ -733,7 +733,7 @@ body.coach-open .timer { right: 458px; }
 .lab-step { font-size: 12px; color: var(--faint); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .lab-count { font-size: 13.5px; color: var(--muted); }
 .lab-nav { margin-left: auto; display: flex; gap: 6px; }
-.lab-nav .btn[disabled] { opacity: .4; cursor: default; }
+.lab-nav .btn { gap: 4px; } .lab-nav .btn[disabled] { opacity: .4; cursor: default; }
 .lab-code pre { margin: 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; overflow: auto; max-height: 360px; }
 .lab-res { min-width: 0; }
 .lab-tw { max-height: 360px; overflow: auto; border-radius: 6px; }
@@ -1048,6 +1048,7 @@ input.dv-scrub { width: 100%; margin: 2px 0 6px; display: block; }
   .dv-stage .lab-nav .btn { flex: 1 1 auto; justify-content: center; text-align: center; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
   .dv-stage .lab-nav .dv-speed { flex: none; width: 52px; }
 }
+@container (max-width: 275px) { .dv-stage .lab-nav .wd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }      /* very narrow, or zoomed in: ◀ and ▶ are enough */
 
 /* ===================== Concept visuals: small parts ===================== */
 .vmark { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--surface-2); color: var(--muted); text-decoration: none; }
@@ -1190,7 +1191,7 @@ pre.py { tab-size: 4; }
 /* ===================== Concept pictures ===================== */
 .cv-nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .cv-nav input[type="range"] { flex: 1 1 120px; width: auto; min-width: 80px; }
-.cv-nav [data-go="play"] { min-width: 76px; justify-content: center; }
+.cv-nav [data-go="play"], .lab-nav [data-go="play"] { min-width: 77px; justify-content: center; }
 .cv-nav .btn:disabled { opacity: .45; cursor: default; }
 .cv-count { font: 600 12px var(--mono); color: var(--muted); min-width: 50px; text-align: right; }
 .viz-controls:empty, .cv-nav[hidden] { display: none; }

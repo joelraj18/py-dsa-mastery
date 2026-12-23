@@ -1034,9 +1034,9 @@
           <span class="lab-step"></span>
           <span class="lab-nav">
             <button class="btn small" data-go="first" title="Back to the start (Home)" aria-label="First step">⏮</button>
-            <button class="btn small" data-go="-1" title="Previous step (←)">◀ Prev</button>
+            <button class="btn small" data-go="-1" title="Previous step (←)">◀<span class="wd">Prev</span></button>
             <button class="btn small primary" data-go="play" title="Play / pause (space)">▶ Play all</button>
-            <button class="btn small" data-go="1" title="Next step (→)">Next ▶</button>
+            <button class="btn small" data-go="1" title="Next step (→)"><span class="wd">Next</span>▶</button>
             ${speedBox()}
           </span>
         </div>
@@ -1097,7 +1097,7 @@
       button();
       if (o.onStep) o.onStep(i, st);
     }
-    const button = () => { bPlay.textContent = timer ? "⏸ Pause" : cur >= n - 1 && n > 1 ? "↻ Again" : "▶ Play all"; bPlay.classList.toggle("primary", !timer); };
+    const button = () => { bPlay.textContent = timer ? "⏸ Pause" : cur >= n - 1 && n > 1 ? "↻ Again" : "▶ Play all"; };
     const stop = () => { clearTimeout(timer); timer = null; button(); };
     const beat = () => { const len = (tr.steps[cur].n || "").length; return (800 + Math.min(1700, len * 15)) / speedNow(); };        // time to look and to read
     const tick = () => { if (!onScreen(el) || cur >= n - 1) { stop(); return; } show(cur + 1, true); if (cur >= n - 1) stop(); else timer = setTimeout(tick, beat()); };
