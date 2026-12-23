@@ -471,19 +471,43 @@
   const offlineLimits = (p) => `**Limits on LeetCode:** ${limitsLine(p)}\n\n**What they tell you:** ${p.means}\n\nIn an interview nobody shows you these numbers. Ask: “How big can the input be?” The answer tells you how fast your code must be.`;
 
   /* ---- a question in free words: what we know about the problem answers it, or we say that we can't ---- */
-  const CANT = (p) => `I'm the built-in coach, so I can't answer every question. For **${p.title}** I can explain the problem, give you hints, and check your code. The **Visualizer** tab shows every step of the solution. Or ask about a word (“what is a hash map?”), or tell me your idea in one or two sentences.`;
+  const CANT = (p) => `I'm the built-in coach, so I can't answer every question. For **${p.title}** I can explain the problem, give you hints, and check your code. The **▶ Visualize** tab shows every step of the solution. Or ask about a word (“what is a hash map?”), or tell me your idea in one or two sentences.`;
+  const WATCH = "I don't have an answer ready for that input, but you can watch it: open **▶ Visualize**, press **Your own…** next to the examples, and see what the solution does with it, step by step.";
   // what the problem's own questions, LeetCode's limits and the tested special cases say about it
+  const PLAIN = /\b(numbers?|lists?|arrays?|characters?|letters?|strings?|texts?|words?|nodes?|trees?|values?|items?|elements?|input|always|given)\b/gi;
   function answersFor(p, text) {
-    const hit = asks(p).filter((x) => x.a && CK.overlap(text, x.q) >= 1), more = CK.aboutInput(p, dataOf(p).edge || [], text);
+    const t = text.replace(/\b(best|worst|average|edge|test|corner|special|base) cases?\b/gi, " "), kind = /\b(?:which|what)(?: kinds? of| types? of)? (\w+)/i.exec(t);
+    // a word like "numbers" alone doesn't make it the same question
+    const same = (q) => CK.overlap(t, q.replace(PLAIN, " ")) >= 1 || CK.overlap(t, q) >= 2 || (kind && new RegExp(`^(which|what) (kinds? of |types? of )?${kind[1]}\\b`, "i").test(q));
+    const hit = asks(p).filter((x) => x.a && same(x.q)), more = CK.aboutInput(p, dataOf(p).edge || [], text);
     const L = (hit.length ? hit : more.facts).map((x) => `- *${x.q}* ${x.a}`);
     if (more.back && !L.length) L.push(`- *The task says:* ${p.task}`);
-    more.cases.forEach((e) => { const [a, b] = io(p, e, 110); L.push(`- One of the tests, *${e.label}*: \`${a}\` → \`${b}\``); });
+    (hit.length ? more.cases.slice(0, more.firm) : more.cases).forEach((e) => { const [a, b] = io(p, e, 110); L.push(`- One of the tests, *${e.label}*: \`${a}\` → \`${b}\``); });
     return L.join("\n");
   }
+  // questions about learning and interviews that come up with every problem
+  const patternOf = (p) => {
+    if (practiceLocked(p)) return null;                  // its name would give the idea away
+    const n = (id) => APP().LC.filter((x) => (x.patterns || []).includes(id)).length;
+    const id = (p.patterns || []).filter((k) => (APP().PAT_BY_ID || {})[k]).sort((a, b) => n(b) - n(a))[0];
+    return id ? { title: APP().PAT_BY_ID[id].title, n: n(id) } : null;
+  };
+  const META = [
+    [/\bmemori[sz]e\b|\bby heart\b|\bremember (this|it|all|everything|the (code|solution))\b/i, (p) => { const t = patternOf(p); return `Not the code itself. Learn the pattern behind it${t ? `, here **${t.title}**,` : ""} and the words in a task that point to it: you find both under **Code to Remember**. Then write the solution again from memory in a few days. The **Review** page tells you when.`; }],
+    [/\bhow (long|much time|many minutes)\b(?=.*\b(take|need|have|spend|get)\b)/i, (p) => `In an interview you'd have about **${minutes(p)} minutes** for ${p.diff === "Easy" ? "an easy" : `a ${p.diff.toLowerCase()}`} problem, with talking and testing. The ⏱ button on the problem's page counts for you.\n\nWhile you're learning it may take longer. No idea after 20 minutes? Then ask for a hint.`],
+    [/^(?=.*\binterviewers?\b)(?=.*\b(want|expect|hear|look|care|say|tell|ask|like)\b)/i, () => "Interviewers want to hear how you think, in this order: your questions about the input, your plan and what it costs, the code, then two awkward inputs.\n\n**Talk track** (at the top) has the words for this problem. In **Interviewer** you can practise it."],
+    [/\bbuilt[- ]?ins?\b|\blibrar(y|ies)\b|\bimports?\b/i, () => "LeetCode accepts everything from Python's standard library (`collections`, `heapq`, `bisect`, `math`…). In an interview, ask first. If one function does the whole job for you, be ready to explain how it works."],
+    [/\b(compan(y|ies)|google|amazon|microsoft|faang)\b|\b(problem|question|one) (really |that |so |very )*(important|common|popular|likely|asked)\b|\bis (this|it) (really |that |so |very )*(important|popular|likely|asked)\b/i, (p) => { const t = patternOf(p); return `I don't know who asks it.${t && t.n > 3 ? ` What I do know: its pattern, **${t.title}**, is used by ${t.n} problems of this roadmap, so it's worth knowing well.` : " But every problem of this roadmap practises something that you can use again."}`; }],
+  ];
   function offlineAnswer(p, room, text) {
-    const d = CK.describe(p, text), why = /^(so |but |and |ok )*(why|how) (does|do|is|would|can|did) /i.test(text);
-    const seen = d.known || room.msgs.some((m) => m.intent === "solution" || (m.r === "check" && passed(m.check))) || (room.hint || 0) > 1;
-    if (why && seen && !d.slower && !/\b(slow|wrong|fail\w*)\b/i.test(text)) return `**Why it works:** ${p.idea}`;
+    const about = META.find(([re]) => re.test(text)); if (about) return about[1](p);
+    const d = CK.describe(p, text), why = /^(so |but |and |ok )*(why|how|when|where) (does|do|is|are|would|can|did|should) (?!i know (if|whether|that)\b)/i.exec(text);
+    const seen = d.known || !practiceLocked(p) || room.msgs.some((m) => m.intent === "solution" || (m.r === "check" && passed(m.check))) || (room.hint || 0) > 1;
+    if (why && seen && !d.slower && !/\b(slow|wrong|fail\w*)\b/i.test(text)) {
+      const cost = /\bO\(|\bbig.?o\b|complexity|\bfast\b|\blinear\b/i.test(text) ? blocksOf(p).slice(0, 2).map((k) => CK.TECH[k].cost) : [];
+      if (cost.length) return `**${timeOf(p.sols[0])}:** ${cost.join("; ")}.\n\n**The key idea:** ${p.idea}`;
+      return `**${/^(why|how)$/i.test(why[2]) ? "Why it works" : "The key idea"}:** ${p.idea}`;
+    }
     // "is the list sorted?" is about the input, "can I sort it?" is an approach
     const input = !/\b(i|we|you)\b/i.test(text) || /\b(sorted|assume|given|guaranteed|sure)\b/i.test(text) || !d.named.length;
     if (input && p.limits && SIZE.test(text)) return offlineLimits(p);
@@ -492,7 +516,7 @@
     if (d.known) return "";
     const named = d.named.filter((k) => !CK.EXPLICIT[k] || CK.EXPLICIT[k].test(text));
     if (named.length) return `None of the ways I know for this problem uses ${CK.list(named.map(CK.techName))}. That doesn't make it wrong: write it down and press **Check my code**, the tests will tell.\n\n**To think about:** ${firstQ(p)}`;
-    return CANT(p);
+    return /^(and |but |so |ok |okay )*what (if|happens|would happen)\b/i.test(text) ? WATCH : CANT(p);
   }
 
   /* ---- mock interview ---- */
@@ -1256,7 +1280,7 @@
   const NO_CODE = { check: ["check", "Check my code"], perf: ["review", "Speed review"], read: ["read", "Read my code"] };
   // short answers that need no check and no model
   const QUICK = {
-    viz: () => ({ t: "The **Visualizer** tab runs the solution line by line, on an example or on an input of your own. To step through **your** code, press **Visualize my code** in **Try it**.", acts: [["tab:viz", "▶ Open the Visualizer"], ["tab:try", "Open Try it"]] }),
+    viz: () => ({ t: "The **▶ Visualize** tab runs the solution line by line, on an example or on an input of your own. To step through **your** code, press **Visualize my code** in **Try it**.", acts: [["tab:viz", "▶ Visualize"], ["tab:try", "Open Try it"]] }),
     next: (p) => nextNote(p) || { t: "You've solved everything that practises the same ideas. The **Review** page shows what's due next." },
     about: (p) => ({ t: `I'm the coach for **${p.title}**. ${aiState() === "ready" ? "The answers come from an AI model that runs in your browser; what I say about your code comes from really running it." : "I work with rules, not with an AI model: I'm quick and I work offline, but I can't answer every question."} Ask in your own words, for example:\n- “explain the problem”\n- “give me a hint”\n- “why is my code wrong?”\n- “how fast is my code?”\n- “is there another way?”\n- “what is a hash map?”` }),
   };
@@ -1264,13 +1288,13 @@
   // the puzzle is what we're talking about right now: the last message still offers its answer
   const puzzling = (rm) => { const m = rm.bug && rm.msgs.slice().reverse().find((x) => x.r !== "user"); return !!(m && (m.acts || []).some(([k]) => k === "bug:reveal")); };
   // the last approach the learner described here
-  const lastApproach = (rm) => { const m = rm.msgs.slice().reverse().find((x) => x.r === "user" && (!x.intent || x.intent === "approach") && !CK.isSmall(x.t) && !isLost(x.t) && !CK.isQuestion(x.t) && !extractCode(x.t)); return m ? m.t : ""; };
+  const lastApproach = (rm) => { const m = rm.msgs.slice().reverse().find((x) => x.r === "user" && !x.ui && (!x.intent || x.intent === "approach") && !CK.isSmall(x.t) && !isLost(x.t) && !CK.isQuestion(x.t) && !extractCode(x.t)); return m ? m.t : ""; };
   // the wish behind a typed or spoken message; "it" only means the code when there is some
   function wanted(p, rm, text) {
     const w = CK.wish(text, rm.mode, argNames(p)), code = LAB.savedCode(p) || lastCheckMsg(rm);
     if (puzzling(rm) && (w === "hint" || w === "more" || ((w === "check" || w === "bug") && !/\bmy\b/i.test(text) && CK.isQuestion(text)) || isLost(text))) return "bug-hint";
     if (w === "mine") return !lastApproach(rm) && code ? "check" : w;
-    if ((w === "check" || w === "perf") && !code && !CK.namesCode(text)) return null;
+    if ((w === "check" || w === "perf") && !code && !CK.namesCode(text)) return rm.mode !== "coach" ? null : lastApproach(rm) ? "mine" : w;
     if (w === "more") {
       if (aiState() === "ready") return null;          // "go on" is for the model
       const last = (rm.msgs.slice().reverse().find((x) => x.r === "user") || {}).intent;
@@ -1318,7 +1342,7 @@
       if (!code && intent === "read" && text && !/\bmy\b/i.test(text)) return showSolution(text);      // "explain the solution"
       if (!code) {
         const [verb, chip] = NO_CODE[intent];
-        if (text) post({ r: "user", t: text, ui: true }, false);
+        if (text) post({ r: "user", t: text, intent, ui: true }, false);
         post({ r: "assistant", t: `There's no code to ${verb} yet. Write it in the **Try it** tab (or paste it here), then press **${intent === "read" && rm.mode === "talk" ? "Narrate my code" : chip}** again.`, local: true, ui: true, acts: [["tab:try", "Open Try it"]] }, false);
         return;
       }
@@ -1452,7 +1476,7 @@
       return aiReply(p, rm, aiIntent, ctx);
     }
     const t = offlineReply(p, rm, text, intent, m, ctx);
-    const acts = t === CANT(p) ? [["do:explain", "Explain the problem"], ["do:hint", "Give me a hint"], ["do:check", "Check my code"]] : undefined;
+    const acts = t === CANT(p) ? [["do:explain", "Explain the problem"], ["do:hint", "Give me a hint"], ["do:check", "Check my code"]] : t === WATCH ? [["tab:viz", "▶ Visualize"]] : undefined;
     addMsg({ r: "assistant", t, offline: true, acts, ...(ctx.pic != null ? { pic: ctx.pic } : {}) }, true, rm);
     speak(t);
   }

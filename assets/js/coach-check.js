@@ -566,9 +566,10 @@
     }
     const none = /\b(?:not|never|n't) (?:be )?(?:found|there|possible|in|exist)\b|\bno (?:answer|solution|match|result|such|valid)\b|\b(?:missing|impossible|nothing)\b/.test(t);
     if (none) { const l = find(/^exactly one answer/); if (l) add("Is there always an answer?", `Yes: ${l}.`); }
+    const firm = cases.length;                            // the ones that belong to an answer above
     if (!sure) (none ? edges.filter((e) => /\bnot (?:found|possible|reachable)\b|\bno (?:answer|\w+ fits|anagrams)\b|\bnothing in common\b/.test(e.label))
       : said.filter((e) => { const few = /^(?:just |only )?(?:one|two) (\w+)/.exec(e.label); return !few || COUNTED.test(e.label) || (few[1].length > 2 && new RegExp("\\b" + few[1] + "\\b").test(t)); })).slice(0, 2).forEach(take);
-    return { facts, cases: cases.slice(0, 2), back: none || /\b(?:return|give back|output|print)\b/.test(t) };
+    return { facts, firm, cases: cases.slice(0, 2), back: none || /\b(?:return|give back|output|print)\b/.test(t) };
   }
   // does the message name the code, or does it only say "it"?
   const namesCode = (text) => /\b(code|solution|function|program|output|implementation|leetcode|\w*error|exception|tle|time ?limit|time ?out|done|finished|wrote|written|coded)\b/i.test(text);
