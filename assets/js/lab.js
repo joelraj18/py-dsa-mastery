@@ -360,7 +360,7 @@
       // the same problem is open in another tab: take over what is written there, unless the learner is typing here
       window.addEventListener("storage", function other(e) {
         if (!el.isConnected) { window.removeEventListener("storage", other); return; }
-        if (e.key === tryKey(p.id) && document.activeElement !== ed.ta) ed.load(savedCode(p) || p.starter);
+        if (e.key === tryKey(p.id) && !(document.hasFocus() && document.activeElement === ed.ta)) ed.load(savedCode(p) || p.starter);
       });
       const wipe = () => { if (player) player.destroy(); player = null; };
       let doing = "";      // what the spinner says once Python is ready

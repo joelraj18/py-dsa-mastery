@@ -153,7 +153,8 @@
     const b = $(".pd-actions [data-done]", row); if (b) b.textContent = done ? (rev ? "✓ Done" : "✓ Solved") : rev ? "Mark done" : "Mark solved";
     const s = $(".star", row); if (s) { s.classList.toggle("on", star); s.textContent = star ? "★" : "☆"; s.setAttribute("aria-pressed", star); }
     const n = $("[data-note]", row), text = state.notes[id] || "";
-    if (n && n !== document.activeElement && n.value !== text) n.value = text;
+    // a tab in the background keeps its cursor, so having the cursor alone doesn't mean the learner is typing here
+    if (n && !(document.hasFocus() && n === document.activeElement) && n.value !== text) n.value = text;
   }
   // another tab, a friend's sync or an import changed something
   function fromElsewhere() {
