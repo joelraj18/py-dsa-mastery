@@ -216,6 +216,7 @@
     limits: "Say how big the input can be on LeetCode and what that means for the speed the solution needs, using the LIMITS given. Don't name the algorithm.",
     approach: "Review the learner's approach.",
     ask: "Answer the learner's question in two or three plain sentences, using what you know about THIS problem. If the answer would give the solution away, give a small hint instead. No full code.",
+    more: "The learner wants to hear more. Go on from your last message with the next small step.",
     "iv-repeat": "The learner asks you to repeat. Say your last question again in other words, and nothing else.",
     "iv-start": "Begin the mock interview now: briefly present the problem as an interviewer would, with one example, then ask if they have clarifying questions.",
     "iv-score": "The learner is done. Give the rubric scores now (1-5 each, one line of evidence each) and the top 2 improvements.",
@@ -278,7 +279,9 @@
     // "linked list" shouldn't also count as "list": drop matches inside a longer one
     return hits.filter((h) => !hits.some((o) => o !== h && o.a <= h.a && o.b >= h.b && o.b - o.a > h.b - h.a)).sort((x, y) => x.a - y.a).map((h) => h.g);
   }
-  const isTermQ = (text) => TERM_Q.test(text) && !/\b(my|the|this) (code|approach|solution|answer|function|plan|idea|problem|task|time complexity|complexity)\b/i.test(text) && (/\?\s*$/.test(text) || text.length < 90) && termsIn(text).length > 0 && !extractCode(text);
+  // "how do I use a heap?" asks for the word, "how do I reverse the list?" asks for help
+  const HOW_DO = /^(so |but |and |ok |okay )*how (do|can|could|should|would) (i|we|you|one) (?!(use|create|make|write|define|declare|build|add|access|append|initiali[sz]e|work with)\b)/i;
+  const isTermQ = (text) => TERM_Q.test(text) && !HOW_DO.test(text) && !/\b(my|the|this) (code|approach|solution|answer|function|plan|idea|problem|task|time complexity|complexity)\b/i.test(text) && (/\?\s*$/.test(text) || text.length < 90) && termsIn(text).length > 0 && !extractCode(text);
   const blocksOf = (p) => CK.blocks(p, 0);
   const firstQ = (p) => (CK.TECH[blocksOf(p)[0]] || {}).q || "What would you do by hand, step by step?";
 
@@ -493,20 +496,33 @@
     return id ? { title: APP().PAT_BY_ID[id].title, n: n(id) } : null;
   };
   const META = [
-    [/\bmemori[sz]e\b|\bby heart\b|\bremember (this|it|all|everything|the (code|solution))\b/i, (p) => { const t = patternOf(p); return `Not the code itself. Learn the pattern behind it${t ? `, here **${t.title}**,` : ""} and the words in a task that point to it: you find both under **Code to Remember**. Then write the solution again from memory in a few days. The **Review** page tells you when.`; }],
-    [/\bhow (long|much time|many minutes)\b(?=.*\b(take|need|have|spend|get)\b)/i, (p) => `In an interview you'd have about **${minutes(p)} minutes** for ${p.diff === "Easy" ? "an easy" : `a ${p.diff.toLowerCase()}`} problem, with talking and testing. The ⏱ button on the problem's page counts for you.\n\nWhile you're learning it may take longer. No idea after 20 minutes? Then ask for a hint.`],
+    [/\bmemori[sz]e\b|\bby heart\b|\bremember (this|it|all( of (it|this))?|everything|the (code|solution))[\s?.!]*$/i, (p) => { const t = patternOf(p); return `Not the code itself. Learn the pattern behind it${t ? `, here **${t.title}**,` : ""} and the words in a task that point to it: you find both under **Code to Remember**. Then write the solution again from memory in a few days. The **Review** page tells you when.`; }],
+    [/^(?!.*\b(run|runs|running|code|execute|program|algorithm|loop)\b).*\bhow (long|much time|many minutes)\b(?=.*\b(take|need|have|spend|get)\b)/i, (p) => `In an interview you'd have about **${minutes(p)} minutes** for ${p.diff === "Easy" ? "an easy" : `a ${p.diff.toLowerCase()}`} problem, with talking and testing. The ⏱ button on the problem's page counts for you.\n\nWhile you're learning it may take longer. No idea after 20 minutes? Then ask for a hint.`],
     [/^(?=.*\binterviewers?\b)(?=.*\b(want|expect|hear|look|care|say|tell|ask|like)\b)/i, () => "Interviewers want to hear how you think, in this order: your questions about the input, your plan and what it costs, the code, then two awkward inputs.\n\n**Talk track** (at the top) has the words for this problem. In **Interviewer** you can practise it."],
-    [/\bbuilt[- ]?ins?\b|\blibrar(y|ies)\b|\bimports?\b/i, () => "LeetCode accepts everything from Python's standard library (`collections`, `heapq`, `bisect`, `math`…). In an interview, ask first. If one function does the whole job for you, be ready to explain how it works."],
+    [/^(?=.*\b(can|may|could|should|allowed|okay|ok|fine)\b).*(\bbuilt[- ]?ins?\b|\blibrar(y|ies)\b|\bimports?\b)/i, () => "LeetCode accepts everything from Python's standard library (`collections`, `heapq`, `bisect`, `math`…). In an interview, ask first. If one function does the whole job for you, be ready to explain how it works."],
     [/\b(compan(y|ies)|google|amazon|microsoft|faang)\b|\b(problem|question|one) (really |that |so |very )*(important|common|popular|likely|asked)\b|\bis (this|it) (really |that |so |very )*(important|popular|likely|asked)\b/i, (p) => { const t = patternOf(p); return `I don't know who asks it.${t && t.n > 3 ? ` What I do know: its pattern, **${t.title}**, is used by ${t.n} problems of this roadmap, so it's worth knowing well.` : " But every problem of this roadmap practises something that you can use again."}`; }],
   ];
-  function offlineAnswer(p, room, text) {
+  // "how do I loop backwards?": a question about Python. The template that shows it, unless the word is the task itself
+  const HOWTO = [
+    ["py-loops", /\b(loop|loops|iterate|enumerate|zip|range|backwards?)\b/i],
+    ["py-sort", /\b(sort|sorted|sorting|descending|ascending|largest first)\b/i],
+    ["py-collections", /\b(counter|defaultdict|count)\b/i],
+    ["py-strings", /\b(slice|slicing|reverse|join|split|convert|ord|chr|upper ?case|lower ?case|2d (list|array)|grid of)\b/i],
+  ];
+  function howto(p, text) {
+    if (!/^(so |but |and |ok |okay )*(how (do|can|could|should|would) (i|we|you|one)|how to|what('?s| is) the (python )?(syntax|command|function|method))\b|\bin python\b/i.test(text) || /\b(here|this (problem|one|question)|for this|nodes?|linked list|tree|graph)\b/i.test(text)) return null;
+    const own = `${p.title} ${p.task}`.toLowerCase();
+    const x = HOWTO.find(([, re]) => { const w = re.exec(text); return w && !own.includes(w[0].toLowerCase()); });
+    return x ? (APP().PAT_BY_ID || {})[x[0]] : null;
+  }
+  function offlineAnswer(p, room, text, ctx = {}) {
     const about = META.find(([re]) => re.test(text)); if (about) return about[1](p);
-    const d = CK.describe(p, text), why = /^(so |but |and |ok )*(why|how|when|where) (does|do|is|are|would|can|did|should) (?!i know (if|whether|that)\b)/i.exec(text);
+    const d = CK.describe(p, text), why = /^(so |but |and |ok )*(?:(why|when|where) (does|do|is|are|would|can|did|should) (?!i know (if|whether|that)\b)|(how) (does|is|did|can|would) (it|this|that|the (?!input|output)\w+) |how do (i|we|you) know (when|where|which)\b)/i.exec(text);
     const seen = d.known || !practiceLocked(p) || room.msgs.some((m) => m.intent === "solution" || (m.r === "check" && passed(m.check))) || (room.hint || 0) > 1;
     if (why && seen && !d.slower && !/\b(slow|wrong|fail\w*)\b/i.test(text)) {
       const cost = /\bO\(|\bbig.?o\b|complexity|\bfast\b|\blinear\b/i.test(text) ? blocksOf(p).slice(0, 2).map((k) => CK.TECH[k].cost) : [];
       if (cost.length) return `**${timeOf(p.sols[0])}:** ${cost.join("; ")}.\n\n**The key idea:** ${p.idea}`;
-      return `**${/^(why|how)$/i.test(why[2]) ? "Why it works" : "The key idea"}:** ${p.idea}`;
+      return `**${/^(why|how)$/i.test(why[2] || why[5] || "") ? "Why it works" : "The key idea"}:** ${p.idea}`;
     }
     // "is the list sorted?" is about the input, "can I sort it?" is an approach
     const input = !/\b(i|we|you)\b/i.test(text) || /\b(sorted|assume|given|guaranteed|sure)\b/i.test(text) || !d.named.length;
@@ -516,7 +532,10 @@
     if (d.known) return "";
     const named = d.named.filter((k) => !CK.EXPLICIT[k] || CK.EXPLICIT[k].test(text));
     if (named.length) return `None of the ways I know for this problem uses ${CK.list(named.map(CK.techName))}. That doesn't make it wrong: write it down and press **Check my code**, the tests will tell.\n\n**To think about:** ${firstQ(p)}`;
-    return /^(and |but |so |ok |okay )*what (if|happens|would happen)\b/i.test(text) ? WATCH : CANT(p);
+    if (/^(and |but |so |ok |okay )*what (if|happens|would happen)\b/i.test(text)) { ctx.acts = [["tab:viz", "▶ Visualize"]]; return WATCH; }
+    if (HOW_DO.test(text) || /^how to\b/i.test(text)) return `I can't answer that exactly, but this may help.\n\n${offlineHint(p, room)}`;
+    ctx.acts = [["do:explain", "Explain the problem"], ["do:hint", "Give me a hint"], ["do:check", "Check my code"]];
+    return CANT(p);
   }
 
   /* ---- mock interview ---- */
@@ -832,11 +851,11 @@
 
   /* ---- which rule answers this message? ---- */
   function offlineReply(p, room, text, intent, m, ctx) {
-    const r = offlineReplyCore(p, room, text, intent, m);
+    const r = offlineReplyCore(p, room, text, intent, m, ctx);
     const v = ctx && ctx.voice ? deliveryNote(ctx.voice, room.mode === "talk") : "";
     return v ? `${r}\n\n${v}` : r;
   }
-  function offlineReplyCore(p, room, text, intent, m) {
+  function offlineReplyCore(p, room, text, intent, m, ctx = {}) {          // ctx.acts: buttons under the answer
     if (intent === "explain") return offlineExplain(p);
     if (intent === "limits") return offlineLimits(p);
     if (intent === "term" || (room.mode !== "interviewer" && !intent && isTermQ(text))) return offlineTerm(p, text);
@@ -859,7 +878,7 @@
     }
     if (intent === "mine") { const a = lastApproach(room); return a ? offlineApproach(p, a) : "Tell me your idea first, in one or two sentences: what do you store, what happens in each round, and what do you return at the end?"; }
     if (isLost(text)) return `That's fine, most people start there. Take it step by step.\n\n${offlineHint(p, room)}`;
-    return (CK.isQuestion(text) && offlineAnswer(p, room, text)) || offlineApproach(p, text);
+    return (CK.isQuestion(text) && offlineAnswer(p, room, text, ctx)) || offlineApproach(p, text);
   }
   // the next step after a check (the card above it already shows the verdict)
   function nextAfterCheck(p, m) {
@@ -1282,6 +1301,7 @@
   const QUICK = {
     viz: () => ({ t: "The **▶ Visualize** tab runs the solution line by line, on an example or on an input of your own. To step through **your** code, press **Visualize my code** in **Try it**.", acts: [["tab:viz", "▶ Visualize"], ["tab:try", "Open Try it"]] }),
     next: (p) => nextNote(p) || { t: "You've solved everything that practises the same ideas. The **Review** page shows what's due next." },
+    howto: (p, text) => { const t = howto(p, text); return { t: `**${t.title}**, from **Code to Remember**:\n\`\`\`python\n${t.blocks[0].code}\n\`\`\``, acts: [["pat:" + t.id, "Open the whole template"]] }; },
     about: (p) => ({ t: `I'm the coach for **${p.title}**. ${aiState() === "ready" ? "The answers come from an AI model that runs in your browser; what I say about your code comes from really running it." : "I work with rules, not with an AI model: I'm quick and I work offline, but I can't answer every question."} Ask in your own words, for example:\n- “explain the problem”\n- “give me a hint”\n- “why is my code wrong?”\n- “how fast is my code?”\n- “is there another way?”\n- “what is a hash map?”` }),
   };
   const argNames = (p) => (String(p.sig).match(/\w+(?=\s*:)/g) || []).map((x) => x.toLowerCase());
@@ -1293,12 +1313,14 @@
   function wanted(p, rm, text) {
     const w = CK.wish(text, rm.mode, argNames(p)), code = LAB.savedCode(p) || lastCheckMsg(rm);
     if (puzzling(rm) && (w === "hint" || w === "more" || ((w === "check" || w === "bug") && !/\bmy\b/i.test(text) && CK.isQuestion(text)) || isLost(text))) return "bug-hint";
+    if (!w && rm.mode !== "interviewer" && howto(p, text)) return "howto";
+    // "how does it work?": at the start it's about this chat, later about the solution
+    if (w === "about" && /\bwork\b/i.test(text) && !/\b(coach|chat|bot|you)\b/i.test(text) && rm.msgs.some((m) => m.r === "assistant" && !m.ui)) return null;
     if (w === "mine") return !lastApproach(rm) && code ? "check" : w;
     if ((w === "check" || w === "perf") && !code && !CK.namesCode(text)) return rm.mode !== "coach" ? null : lastApproach(rm) ? "mine" : w;
-    if (w === "more") {
-      if (aiState() === "ready") return null;          // "go on" is for the model
+    if (w === "more") {                                 // the same again; otherwise an AI model goes on with its answer
       const last = (rm.msgs.slice().reverse().find((x) => x.r === "user") || {}).intent;
-      return /^(hint|quiz|bug|follow|alt|next)$/.test(last || "") ? last : "hint";
+      return /^(hint|quiz|bug|follow|alt|next)$/.test(last || "") ? last : aiState() === "ready" ? "more" : "hint";
     }
     return w === "small" ? null : w;
   }
@@ -1332,7 +1354,7 @@
       return;
     }
     if (QUICK[intent]) {
-      const r = QUICK[intent](p);
+      const r = QUICK[intent](p, text);
       post({ r: "user", t: text, intent }); post({ r: "assistant", t: r.t, local: true, acts: r.acts });
       return speak(r.t);
     }
@@ -1476,8 +1498,7 @@
       return aiReply(p, rm, aiIntent, ctx);
     }
     const t = offlineReply(p, rm, text, intent, m, ctx);
-    const acts = t === CANT(p) ? [["do:explain", "Explain the problem"], ["do:hint", "Give me a hint"], ["do:check", "Check my code"]] : t === WATCH ? [["tab:viz", "▶ Visualize"]] : undefined;
-    addMsg({ r: "assistant", t, offline: true, acts, ...(ctx.pic != null ? { pic: ctx.pic } : {}) }, true, rm);
+    addMsg({ r: "assistant", t, offline: true, acts: ctx.acts, ...(ctx.pic != null ? { pic: ctx.pic } : {}) }, true, rm);
     speak(t);
   }
   async function aiReply(p, rm, intent, ctx = {}) {
@@ -1494,7 +1515,8 @@
       m.t = guardSpoilers(p, rm, final || m.t || "(no reply)", intent, asked);
     } catch (e) {
       if (/^hint/.test(intent || "")) rm.hint = Math.max(0, (rm.hint || 1) - 1); // offlineHint counts it again
-      m.t = (m.t ? m.t + "\n\n" : "") + `_The model stopped: ${e.message}. The built-in coach answers this one._\n\n` + offlineReply(p, rm, lastUserText(rm), intent && (/^(approach|ask)$/.test(intent) ? null : intent.replace(/\d$/, "")), null, ctx);
+      m.t = (m.t ? m.t + "\n\n" : "") + `_The model stopped: ${e.message}. The built-in coach answers this one._\n\n` + offlineReply(p, rm, lastUserText(rm), intent && (/^(approach|ask)$/.test(intent) ? null : intent === "more" ? "hint" : intent.replace(/\d$/, "")), null, ctx);
+      if (ctx.acts) m.acts = ctx.acts;
       m.offline = true;
       updateStatus();
     } finally {
@@ -1938,6 +1960,7 @@
         const k = act.dataset.act;
         if (k.startsWith("level:")) return setLevel(k.slice(6));
         if (k.startsWith("do:")) return send("", { intent: k.slice(3) });
+        if (k.startsWith("pat:")) { if (window.innerWidth < 1180) close(); location.hash = "#patterns/pat-" + k.slice(4); return; }
         if (k.startsWith("tab:")) { const t = k.slice(4), p = cur; if (window.innerWidth < 1180) close(); if (APP().openTab) APP().openTab(p.id, t); return; }
         if (k.startsWith("term:")) {
           const g = gloss(k.slice(5)); if (!g || busy || streaming) return;

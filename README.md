@@ -60,8 +60,8 @@ No build step to use it, no dependencies: plain HTML/CSS/JS, so it runs straight
     **Interviewer** runs a mock interview: questions first, then your plan, code, tests and a score with stars.
     **Talk track** gives you the words to say at each step and rewrites your explanation.
   - **Ask in your own words**, also without an AI model: "why is my code wrong?", "is this fast enough?", "I'm stuck",
-    "another hint pls", "is there a better way?", "can the list be empty?", "what is a heap?". If the coach can't answer
-    something, it says so instead of guessing.
+    "another hint pls", "is there a better way?", "can the list be empty?", "what is a heap?", "how do I loop
+    backwards?". If the coach can't answer something, it says so instead of guessing.
   - **Check my code** runs your Python (from *Try it* or pasted into the chat) on the same tests. The coach only calls
     code right or wrong from these results, so it can't make up a verdict. After a failed check you see your answer
     next to the expected one, the input that breaks it, and *Step through it*.
