@@ -8,7 +8,8 @@
 
      data-k="nums:7"       who this is (once per picture)
      data-auto=".dv-c"     who is who inside is worked out from the texts
-     data-from="n:3"       a new thing grows out of that one
+     data-back             things leave at the front there: a queue ("both": they also come in there, a stack)
+     data-from="n:3"       a new thing, or a new line, grows out of that one
      data-size="h" or "w"  the height or width changes smoothly too
    ========================================================================= */
 (function (root) {
@@ -18,7 +19,7 @@
   const still = () => doc.hidden || !!(root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   /* Which old item is each new item? Gives the old index for every new one, or -1 for a new item.
-     back: things leave at the front (a queue), so equal values are counted from the back. */
+     back: things leave at the front (a queue), so equal values are counted from the back. "both": they come in there too. */
   function match(a, b, back) {
     const n = b.length, o = a.length, m = new Array(n).fill(-1), free = new Array(o).fill(true);
     const take = (i, j) => { m[i] = j; free[j] = false; };
@@ -27,7 +28,7 @@
       const most = Math.min(n, o); let p = 0, q = 0;
       const head = () => { while (p < most - q && a[p] === b[p]) { take(p, p); p++; } };
       const tail = () => { while (q < most - p && a[o - 1 - q] === b[n - 1 - q]) { take(n - 1 - q, o - 1 - q); q++; } };
-      if (back && n < o) { tail(); head(); } else { head(); tail(); }
+      if (back && (n < o || back === "both")) { tail(); head(); } else { head(); tail(); }
     }
     const where = new Map();                              // the rest: the same value somewhere else (a swap, a sort, a heap)
     for (let j = 0; j < o; j++) if (free[j]) { if (!where.has(a[j])) where.set(a[j], []); where.get(a[j]).push(j); }
@@ -47,7 +48,7 @@
     const how = n.nodeType === 1 && n.getAttribute("data-auto");
     if (how) {
       const A = Array.from(o.querySelectorAll(how)), B = Array.from(n.querySelectorAll(how)), say = (x) => x.textContent;
-      if (A.length) match(A.map(say), B.map(say), n.hasAttribute("data-back")).forEach((j, i) => { if (j >= 0) ctx.pair.set(B[i], A[j]); });
+      if (A.length) match(A.map(say), B.map(say), n.hasAttribute("data-back") && (n.getAttribute("data-back") || true)).forEach((j, i) => { if (j >= 0) ctx.pair.set(B[i], A[j]); });
       A.concat(B).forEach((x) => ctx.named.add(x));
     }
     const named = (x) => x.nodeType === 1 && (x.hasAttribute("data-k") || ctx.named.has(x));
@@ -81,7 +82,7 @@
     box.querySelectorAll("[data-auto]").forEach((c) => c.querySelectorAll(c.getAttribute("data-auto")).forEach((x) => all.add(x)));
     return Array.from(all);
   }
-  const isLine = (x) => x.nodeName === "path";
+  const isLine = (x) => x.nodeName === "path", BIG = "figure, .cv-line, p";
   function look(box) {
     const at = new Map(), ctm = new Map();
     things(box).forEach((x) => {
@@ -111,7 +112,7 @@
 
   /* ---------------- 4. the movement ---------------- */
   // texts that get a little push when they change and nothing flies to them
-  const PUSH = ".v, .dv-c, .dv-g, .dv-bv, .dv-kv > i, .dv-b";
+  const PUSH = ".v, .dv-c, .dv-g, .dv-bv, .dv-kv > i, .dv-b, .dpt button, .bitrow > :not(code), .bd text, .rv";
   function go(box, st, ctx, was, flights, ms) {
     const list = things(box), now = new Map(), D = new Map(), ctm = new Map();
     list.forEach((x) => { if (!isLine(x)) now.set(x, x.getBoundingClientRect()); });
@@ -129,6 +130,7 @@
       D.set(x, d); return d;
     };
     const px = (x) => Math.round(x * 100) / 100;
+    const source = (x) => x.hasAttribute("data-from") && find(box, `[data-k="${x.getAttribute("data-from").replace(/["\\]/g, "\\$&")}"]`);
 
     // pictures that don't scroll may be left for a moment, so that nothing is cut off on the way
     const open = Array.from(box.querySelectorAll(".dv-scroll")).filter((s) => s.scrollWidth <= s.clientWidth + 1);
@@ -161,7 +163,9 @@
         if (t.hasAttribute("data-k")) hide(t, [{ opacity: 0 }, { opacity: 0 }]); else hide(svgText || t, [{ color: "transparent", fill: "transparent" }, { color: "transparent", fill: "transparent" }]);
         return;
       }
-      ctx.text.forEach((old, x) => { if (t.contains(x)) { const now = x.nodeValue; x.nodeValue = old; g.undo.push(() => { x.nodeValue = now; }); } });
+      const later = (x, old) => { const now = x.nodeValue; x.nodeValue = old; g.undo.push(() => { x.nodeValue = now; }); };
+      ctx.text.forEach((old, x) => { if (t.contains(x)) later(x, old); });
+      ctx.made.forEach((x) => { if (x.nodeType === 3 && t.contains(x) && !ctx.made.has(x.parentNode)) later(x, ""); });      // the box was empty
       const all = t.matches(".v") ? t.parentElement : t;     // with the old value next to it
       ctx.made.forEach((x) => { if (x.nodeType === 1 && all.contains(x)) hide(x, [{ opacity: 0 }, { opacity: 0 }]); });
     });
@@ -196,8 +200,8 @@
     list.forEach((x) => {
       if (isLine(x) || was.has(x) || goal.has(x) || !ctx.made.has(x)) return;
       const p = above(x); if (p && !was.has(p)) return;    // it comes with the thing it is in
-      if (x.matches("figure")) { run(x, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: ms * 0.8 }); return; }
-      const src = x.getAttribute("data-from") && find(box, `[data-k="${x.getAttribute("data-from").replace(/["\\]/g, "\\$&")}"]`);
+      if (x.matches(BIG)) { run(x, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: ms * 0.8 }); return; }
+      const src = source(x);
       if (src) {
         const c = mid(was.get(src) && was.get(src).width ? was.get(src) : src.getBoundingClientRect()), b = mid(now.get(x)), m = matrix(x) || { a: 1, d: 1 };
         run(x, [{ opacity: 0, transform: `translate(${px((c[0] - b[0]) / m.a)}px,${px((c[1] - b[1]) / m.d)}px) scale(.4)` }, { opacity: 1, transform: "translate(0px,0px) scale(1)" }]);
@@ -228,7 +232,7 @@
       if (!a.width) return;
       x.style.cssText += `;${ctx.look.get(x) || ""};position:absolute;box-sizing:border-box;margin:0;left:${px(a.left - o.left)}px;top:${px(a.top - o.top)}px;width:${px(a.width)}px;height:${px(a.height)}px`;
       layer.appendChild(x);
-      run(x, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: x.matches("figure") ? "none" : "scale(.6)" }], { duration: ms * 0.6, fill: "forwards" });
+      run(x, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: x.matches(BIG) ? "none" : "scale(.6)" }], { duration: ms * 0.6, fill: "forwards" });
     });
 
     // lines that bend, grow or shrink: in step with the things they are tied to
@@ -236,7 +240,11 @@
       if (!isLine(x)) return;
       const a = was.get(x), d = x.getAttribute("d"), to = parse(d), m = matrix(x), p = above(x), base = p ? shift(p) : [0, 0];
       let from;
-      if (!a) { const q = above(x); if (q && !was.has(q)) return; from = to.n.map((v, i) => to.n[i % 2]); }
+      if (!a) {                                            // it starts where the thing it belongs to was, and goes along with it
+        const q = above(x); if (q && !was.has(q)) return;
+        const s = m && source(x), r = s && was.get(s), c = r && r.width ? mid(r) : null, at = c ? [(c[0] - base[0] - m.e) / m.a, (c[1] - base[1] - m.f) / m.d] : to.n;
+        from = to.n.map((v, i) => at[i % 2]);
+      }
       else {
         const old = parse(a.d); if (old.c !== to.c || !a.m || !m) return;
         from = old.n.map((v, i) => (i % 2 ? (v * a.m.d + a.m.f - base[1] - m.f) / m.d : (v * a.m.a + a.m.e - base[0] - m.e) / m.a));
@@ -263,7 +271,7 @@
     ctx.text.forEach((old, t) => {
       const x = t.parentElement; if (!x || pushed.has(x) || !x.matches(PUSH) || Array.from(goal.keys()).some((g) => g.contains(x)) || slides.some((s) => s.x === x)) return;
       pushed.add(x);
-      run(x, [{ transform: "scale(1)" }, { transform: "scale(1.2)", offset: 0.3 }, { transform: "scale(1)" }], { duration: ms * 0.8 });
+      run(x, [{ transform: "scale(1)" }, { transform: `scale(${x.textContent.length > 6 ? 1.05 : 1.2})`, offset: 0.3 }, { transform: "scale(1)" }], { duration: ms * 0.8 });
     });
 
     run(layer, [{ opacity: 1 }, { opacity: 1 }], { duration: total }).onfinish = () => settle(box);

@@ -948,25 +948,46 @@
      ===================================================================== */
   const hl = (s) => (root.PYDSA_highlight ? root.PYDSA_highlight(s) : esc(s));
   const SPEEDS = [0.5, 1, 2, 4];
-  const speedNow = () => { let s = 1; try { s = +localStorage.getItem("pydsa.speed"); } catch (e) { /* storage is blocked */ } return SPEEDS.includes(s) ? s : 1; };
-  const speedBox = (s) => `<select class="dv-speed" aria-label="Speed" title="Speed">${SPEEDS.map((x) => `<option value="${x}" ${x === s ? "selected" : ""}>${x}×</option>`).join("")}</select>`;
-  const keepSpeed = (s) => { try { localStorage.setItem("pydsa.speed", s); } catch (e) { /* private mode */ } };
-  const pace = (speed) => Math.max(110, Math.min(850, 460 / speed));      // how long one movement takes, in ms
+  let speed = 0;                                           // one choice for all players on the page
+  const speedNow = () => {
+    if (!speed) { try { speed = +localStorage.getItem("pydsa.speed"); } catch (e) { /* storage is blocked */ } if (!SPEEDS.includes(speed)) speed = 1; }
+    return speed;
+  };
+  const speedBox = () => `<select class="dv-speed" aria-label="Speed" title="Speed">${SPEEDS.map((x) => `<option value="${x}" ${x === speedNow() ? "selected" : ""}>${x}×</option>`).join("")}</select>`;
+  const keepSpeed = (s) => {
+    speed = s; try { localStorage.setItem("pydsa.speed", s); } catch (e) { /* private mode */ }
+    root.document.querySelectorAll(".dv-speed").forEach((x) => { x.value = s; });
+  };
+  const pace = () => Math.max(110, Math.min(850, 460 / speedNow()));      // how long one movement takes, in ms
+  const onScreen = (x) => x.isConnected && x.getClientRects().length > 0;
+
+  // The height of the highest of these notes. They are tried out in a hidden copy of the note's box
+  function noteRoom(note, list) {
+    const probe = note.ownerDocument.createElement("div");
+    probe.className = "dv-probe"; probe.setAttribute("aria-hidden", "true"); probe.style.width = note.offsetWidth + "px";
+    probe.innerHTML = list.map((x) => `<${note.localName} class="${note.className}" style="min-height:0">${x}</${note.localName}>`).join("");
+    note.parentNode.insertBefore(probe, note);
+    const h = Math.max(0, ...Array.from(probe.children).map((x) => x.offsetHeight));
+    probe.remove(); return h;
+  }
 
   // A picture that is wider than its place scrolls along with what happens in it
+  const twins = (x) => { const s = x.closest(".cv-stage"); return s && x.closest(".cv-line") ? Array.from(s.querySelectorAll(".cv-line .dv-scroll")).filter((y) => y !== x && Math.abs(y.scrollWidth - x.scrollWidth) < 3) : []; };      // rows above and below that are equally wide
   function follow(box, moving) {
+    const done = new Set();
     box.querySelectorAll(".dv-scroll").forEach((x) => {
-      if (x.scrollWidth <= x.clientWidth + 4) return;
+      if (x.scrollWidth <= x.clientWidth + 4 || done.has(x)) return;
       const b = x.getBoundingClientRect(), span = (list) => { const r = Array.from(list).map((y) => y.getBoundingClientRect()).filter((y) => y.width); return r.length ? [Math.min(...r.map((y) => y.left)), Math.max(...r.map((y) => y.right))] : null; };
       const fits = (s) => s && s[1] - s[0] <= b.width - 24;
       let s = span(x.querySelectorAll('[data-here="1"]'));
       if (!s) {
-        const all = span(x.querySelectorAll(".dv-p, .rd, .wr, .dv-ring.cur, .dv-tagg, .nd.at, .nd.new, .cur, .src")), hot = span(x.querySelectorAll(".rd, .wr, .dv-ring.cur, .nd.new, .cur"));
-        s = fits(all) ? all : fits(hot) ? hot : span(Array.from(x.querySelectorAll(".rd, .wr, .dv-p, .dv-tagg, .nd.at")).slice(0, 1));
+        const all = span(x.querySelectorAll(".dv-p, .rd, .wr, .dv-c.at, .dv-ring.cur, .dv-tagg, .nd.at, .nd.new, .cur, .src")), hot = span(x.querySelectorAll(".rd, .wr, .dv-ring.cur, .nd.new, .cur"));
+        s = fits(all) ? all : fits(hot) ? hot : span(Array.from(x.querySelectorAll(".rd, .wr, .dv-p, .dv-c.at, .dv-tagg, .nd.at")).slice(0, 1));
       }
-      if (!s || (s[0] >= b.left + 8 && s[1] <= b.right - 8)) return;
-      const left = Math.max(0, x.scrollLeft + (s[0] + s[1]) / 2 - b.left - b.width / 2);
-      if (moving && x.scrollTo) x.scrollTo({ left, behavior: "smooth" }); else x.scrollLeft = left;
+      if (!s) return;
+      const pair = twins(x); pair.forEach((y) => done.add(y));      // this row leads, the others go along
+      const still = s[0] >= b.left + 8 && s[1] <= b.right - 8, left = still ? x.scrollLeft : Math.max(0, x.scrollLeft + (s[0] + s[1]) / 2 - b.left - b.width / 2);
+      (still ? pair.filter((y) => Math.abs(y.scrollLeft - left) > 1) : pair.concat(x)).forEach((y) => { if (moving && y.scrollTo) y.scrollTo({ left, behavior: "smooth" }); else y.scrollLeft = left; });
     });
   }
 
@@ -976,7 +997,7 @@
     if (!n) { el.innerHTML = `<div class="lab-note">Nothing to step through.</div>`; return { destroy() {} }; }
     const lines = o.code.replace(/\s+$/, "").split("\n"), ran = new Set(tr.steps.map((s) => s.l));
     const html = hl(lines.join("\n")).split("\n");
-    let cur = 0, timer = null, speed = speedNow(), width = 0;
+    let cur = 0, timer = null, width = 0;
     el.innerHTML = `
       ${marks.length > 1 ? `<div class="sx-pipe dv-marks" role="group" aria-label="Jump to a part of the run">${marks.map((m, k) => `<button class="lab-chip" data-mark="${k}" title="Step ${m[0] + 1}">${esc(m[1])}</button>`).join("")}</div>` : ""}
       <div class="lab-stage dv-stage">
@@ -987,7 +1008,7 @@
             <button class="btn small" data-go="-1" title="Previous step (←)">◀ Prev</button>
             <button class="btn small primary" data-go="play" title="Play / pause (space)">▶ Play all</button>
             <button class="btn small" data-go="1" title="Next step (→)">Next ▶</button>
-            ${speedBox(speed)}
+            ${speedBox()}
           </span>
         </div>
         <input type="range" class="dv-scrub" min="0" max="${n - 1}" value="0" aria-label="Step">
@@ -1012,12 +1033,8 @@
     function measure() {
       const w = pic.clientWidth; if (!w || w === width) return false;
       width = w; pic.style.minHeight = "";
-      const p = note.cloneNode(false), len = (i) => tr.steps[i].n ? tr.steps[i].n.length : 0;
-      p.className = "dv-note dv-probe"; p.removeAttribute("aria-live"); p.setAttribute("aria-hidden", "true"); p.style.cssText = `width:${note.offsetWidth}px;min-height:0`;
-      note.parentNode.insertBefore(p, note);
-      let h = 0;
-      tr.steps.map((_, i) => i).sort((a, b) => len(b) - len(a)).slice(0, 6).concat(n - 1).forEach((i) => { p.innerHTML = words(i); h = Math.max(h, p.offsetHeight); });
-      p.remove(); note.style.minHeight = Math.min(h, 170) + "px";
+      const len = (i) => (tr.steps[i].n || "").length;
+      note.style.minHeight = Math.min(170, noteRoom(note, tr.steps.map((_, i) => i).sort((a, b) => len(b) - len(a)).slice(0, 6).concat(n - 1).map(words))) + "px";
       try { roomFor(tr, pic.parentNode, w); } catch (err) { if (root.PYDSA_DEBUG) throw err; }
       return true;
     }
@@ -1029,7 +1046,7 @@
       let fly = []; if (on1) try { fly = flights(tr, i); } catch (err) { if (root.PYDSA_DEBUG) throw err; }
       const moving = !!how && i !== cur;
       cur = i;
-      MOVE.paint(pic, draw(tr, i), { animate: moving, ms: pace(speed), flights: fly, fix: (m) => follow(pic, m) });
+      MOVE.paint(pic, draw(tr, i), { animate: moving, ms: pace(), flights: fly, fix: (m) => follow(pic, m) });
       reach(pic);
       const h = pic.offsetHeight; if (h > (parseFloat(pic.style.minHeight) || 0)) pic.style.minHeight = h + "px";
       note.innerHTML = words(i);
@@ -1053,8 +1070,8 @@
     }
     const button = () => { bPlay.textContent = timer ? "⏸ Pause" : cur >= n - 1 && n > 1 ? "↻ Again" : "▶ Play all"; bPlay.classList.toggle("primary", !timer); };
     const stop = () => { clearTimeout(timer); timer = null; button(); };
-    const beat = () => { const len = (tr.steps[cur].n || "").length; return (800 + Math.min(1700, len * 15)) / speed; };        // time to look and to read
-    const tick = () => { if (!el.isConnected || cur >= n - 1) { stop(); return; } show(cur + 1, true); if (cur >= n - 1) stop(); else timer = setTimeout(tick, beat()); };
+    const beat = () => { const len = (tr.steps[cur].n || "").length; return (800 + Math.min(1700, len * 15)) / speedNow(); };        // time to look and to read
+    const tick = () => { if (!onScreen(el) || cur >= n - 1) { stop(); return; } show(cur + 1, true); if (cur >= n - 1) stop(); else timer = setTimeout(tick, beat()); };
     const play = () => { if (timer) { stop(); return; } const again = cur >= n - 1; if (again) show(0, true); timer = setTimeout(tick, again ? beat() : 350); button(); };
     const onClick = (e) => {
       const b = e.target.closest("[data-go],[data-mark],.cl"); if (!b || !el.contains(b)) return;
@@ -1086,7 +1103,7 @@
     el.addEventListener("keydown", onKey);
     el.addEventListener("focusin", onFocus);
     scrub.addEventListener("input", () => { const k = +scrub.value; stop(); show(k, Math.abs(k - cur) === 1); });
-    el.querySelector(".dv-speed").addEventListener("change", (e) => { speed = +e.target.value; keepSpeed(speed); });
+    el.querySelector(".dv-speed").addEventListener("change", (e) => keepSpeed(+e.target.value));
     measure();
     show(o.start || 0);
     // the chat opened next to it, the phone was turned, the tab came into view, …
@@ -1094,6 +1111,6 @@
     return { go: show, stop, destroy() { stop(); if (watch) watch.disconnect(); MOVE.settle(pic); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.removeEventListener("focusin", onFocus); el.innerHTML = ""; } };
   }
 
-  root.PYDSA_VIZ = { mountPlayer, reach, follow, draw, flights, replay, heads, txt, cellText, md, esc, speedNow, speedBox, keepSpeed, pace };
+  root.PYDSA_VIZ = { mountPlayer, reach, follow, twins, draw, flights, replay, heads, txt, cellText, md, esc, speedNow, speedBox, keepSpeed, pace, onScreen, noteRoom };
   if (typeof module !== "undefined" && module.exports) module.exports = root.PYDSA_VIZ;
 })(typeof window !== "undefined" ? window : globalThis);
