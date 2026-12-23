@@ -297,6 +297,7 @@
       VISUALS.forEach((v) => { if (all(v.title)) also.push(`<a class="rchip viz" href="#visuals/${v.id}">◐ ${esc(v.title)}</a>`); });
     }
     hits.hidden = !on; $("#next-up").hidden = on;
+    $("#view-roadmap").classList.toggle("searching", !!ui.query);      // on a phone the results move up, right under the search field
     const say = on ? (n ? `${n} of ${ALL.length} problems` : "No problems match.") : "", live = $("#hits-say");
     if (live.textContent !== say) live.textContent = say;
     hits.innerHTML = on ? `<span>${say.replace(/^\d+/, "<b>$&</b>")}</span> <button class="btn small" id="clear-filters">Show all</button>${also.length ? `<div class="related">Also: ${also.slice(0, 8).join("")}</div>` : ""}` : "";
@@ -380,7 +381,7 @@
         <span class="p-idx">${p.week}.${p.idx}</span>
         <div class="p-main">
           <h3 class="p-h"><button class="p-title" aria-expanded="${open}">${esc(label(p))}</button></h3>
-          <div class="p-sub">${p.revision ? `<span class="tag">spaced repetition</span>` : `<span class="plat" style="--gc:var(--grp${TOPIC_GRP[p.topic]})">${esc(p.topic)}</span>${tags}`}</div>
+          <div class="p-sub">${p.revision ? `<span class="tag">spaced repetition</span>` : `<span class="diff sm ${p.diff}">${p.diff}</span><span class="plat" style="--gc:var(--grp${TOPIC_GRP[p.topic]})">${esc(p.topic)}</span>${tags}`}</div>
         </div>
         <span class="diff ${p.diff}">${p.diff}</span>
         ${p.revision ? "" : `${coachBtn(p)}

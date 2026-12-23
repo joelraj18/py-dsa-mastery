@@ -175,6 +175,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 24px 20px 40px; }
 }
 .prob-row:hover { background: var(--surface-2); }
 .prob.open > .prob-row { background: var(--surface-2); }
+.prob-row:hover .tag, .prob.open > .prob-row .tag { background: var(--surface); }
 .p-idx { color: var(--faint); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .p-main { min-width: 0; }
 .p-h { margin: 0; font: inherit; }
@@ -184,6 +185,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 24px 20px 40px; }
 .plat { font-size: 11.5px; font-weight: 650; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); color: var(--muted); }
 .tag { font-size: 11.5px; color: var(--muted); background: var(--surface-2); padding: 1px 7px; border-radius: 5px; }
 .diff { font-size: 12px; font-weight: 650; padding: 2px 9px; border-radius: 99px; }
+.diff.sm { display: none; font-size: 11.5px; padding: 1px 7px; border-radius: 5px; }        /* on a phone, below the title */
 .diff.Easy { color: var(--easy); background: var(--easy-bg); }
 .diff.Medium { color: var(--medium); background: var(--medium-bg); }
 .diff.Hard { color: var(--hard); background: var(--hard-bg); }
@@ -279,6 +281,7 @@ pre.py {
 .next-up .btn { max-width: 100%; white-space: normal; text-align: left; }
 .hits { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 20px; font-size: 14px; }
 .hits .related { flex-basis: 100%; }
+.searching [data-weekdone] { display: none; }        /* it would tick problems that aren't in the list now */
 /* interview questions under a solution */
 .intv { border: 1px solid var(--border); border-radius: 10px; padding: 9px 14px; font-size: 14px; }
 .intv summary { cursor: pointer; font-weight: 600; }
@@ -531,7 +534,7 @@ body.coach-open .timer { right: 458px; }
 .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 .coach-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 2px; }
-@media (max-width: 640px) {
+@media (max-width: 640px), (max-height: 500px) {
   .coach-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); padding-right: 28px; }
 }
 .cchip {
@@ -565,6 +568,7 @@ body.coach-open .timer { right: 458px; }
 .coach-opts label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
 .coach-opts input { accent-color: var(--accent); }
 .coach-kbd { margin-left: auto; }
+@media (max-height: 500px) { .coach-kbd { display: none; } .coach-form { padding-bottom: 6px; } .coach-form textarea { min-height: 42px; height: 42px; } }        /* a phone on its side */
 
 /* download / confirm pop-ups */
 .cdlg-wrap { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; background: rgba(10,12,16,.45); animation: fadeIn .15s; }
@@ -623,6 +627,7 @@ body.coach-open .timer { right: 458px; }
 @media (max-width: 980px) {
   .roadmap, .pat-layout { grid-template-columns: 1fr; }
   .sidebar, .pat-toc { position: static; max-height: none; }
+  .searching .view-head, .searching .sidebar { display: none; }
   .week-nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px; }
   .pat-toc { display: none; }
 }
@@ -643,7 +648,10 @@ body.coach-open .timer { right: 458px; }
   .tabs .ts { display: inline; }
   main { padding: 16px 12px 30px; }
   .prob-row { grid-template-columns: 24px minmax(0,1fr) auto auto 20px; gap: 8px; padding: 10px; }
-  .prob-row .p-idx, .prob-row .diff { display: none; }
+  .prob-row .p-idx, .prob-row > .diff { display: none; }
+  .prob:not(.open) .p-sub { max-height: 22px; overflow: hidden; }        /* one line: tags that don't fit stay out */
+  .prob-row .diff.sm { display: inline; }
+  .searching .week-goal { display: none; }
   .pdetail { padding: 4px 12px 16px; }
   .p-title { white-space: normal; }
   .coach { width: 100vw; border-left: 0; }

@@ -16,9 +16,10 @@ No build step to use it, no dependencies: plain HTML/CSS/JS, so it runs straight
   | 4 | Sorting & binary search | 9 | Graphs & dynamic programming |
   | 5 | Stacks, queues & linked lists | 10 | Bits, greedy, maths & revision |
 
-  Each problem has the task in short, the key idea, a plan in plain words, one or more full Python solutions with
-  their time and memory (193 in total), common traps, links to the matching patterns and pictures, and a notes box.
-  Every problem has tabs:
+  Each problem has the task in short, LeetCode's **limits and what they tell you** ("10,000 numbers make 50 million
+  pairs. Trying them all takes seconds in Python."), the key idea, a plan in plain words, one or more full Python
+  solutions with their time and memory (193 in total), common traps, **interview questions** (what to ask first, which
+  follow-ups to expect), links to the matching patterns and pictures, and a notes box. Every problem has tabs:
   - **Solution**: the plan in plain words, the code with its time and memory, and the traps to watch out for.
   - **▶ Visualize**: the real code, line by line, on a real input. The line that runs is highlighted, a sentence says
     what it does with the current values ("To reach 9, the 2 needs a partner of 9 − 2 = 7."), and the data is drawn:
@@ -29,15 +30,19 @@ No build step to use it, no dependencies: plain HTML/CSS/JS, so it runs straight
   - **Try it**: a small code editor. *Run* shows your answer and what you printed. *Check answer* tests your code like
     LeetCode does: the examples, awkward inputs, up to 400 random inputs and one large input for the speed.
     *Visualize my code* steps through **your** code, and shows where a wrong answer goes wrong.
+    When your code passes, one click copies it and opens the problem on LeetCode, so you can submit it there.
     Python runs in your browser ([Pyodide](https://pyodide.org), loaded from jsdelivr the first time you use it).
     An endless loop is stopped, so it can't freeze the page.
   - **Examples**: LeetCode's examples and the awkward inputs, with the answers, drawn as pictures.
   - **Concepts**: the interactive pictures that belong to this problem.
 
-  Tick problems as solved, star them, filter by difficulty, topic and status, search (`/`). *Mark week solved*
-  ticks a whole week at once.
+  Tick problems as solved, star them, filter by difficulty, topic and status. *Mark week solved* ticks a whole week at
+  once. A line at the top says where to go on, and what is due for review.
+  - **Search** (`/`) finds problems by name, number or topic, and the templates and pictures that fit.
+  - **Every page has its own address**, also each tab of a problem (`#p/lc1/viz`), so you can bookmark it or send it
+    to a friend. The back button works.
   - **Practice mode** hides ideas and solutions. *Show hint* shows only the key idea, *Reveal* shows everything.
-  - **Timer** on every problem: 15 minutes for easy, 25 for medium, 40 for hard.
+  - **Timer** on every problem: 15 minutes for easy, 25 for medium, 40 for hard. It keeps running when you reload.
 - **Code to Remember**: 79 short templates, colour-coded by family (AH Arrays & hashing, PW Pointers & windows,
   SS Sorting & searching, SQ Stacks & queues, LL Linked lists, RB Recursion & backtracking, TH Trees & heaps,
   GR Graphs, DP Dynamic programming, BG Bits, greedy & maths, PY Python toolkit). Each has a short code (e.g. PW6),
@@ -81,8 +86,16 @@ No build step to use it, no dependencies: plain HTML/CSS/JS, so it runs straight
   (below), everyone with the same group name sees each other, who is online now, and the latest solves.
 
 Progress, stars, notes and your code are stored in your browser. Use *Export progress* in the footer to back them up
-or move them to another browser. The names of all saved values start with `pydsa`, so this site and SQL Mastery can
-live side by side on the same GitHub Pages address.
+or move them to another browser. *Import* adds to what is already there and never overwrites your own code; it can be
+undone, and so can *Reset*. The names of all saved values start with `pydsa`, so this site and SQL Mastery can live
+side by side on the same GitHub Pages address.
+
+**Without a connection:** after your first visit the site also opens offline (a copy of about 0.6 MB), and Python runs
+offline once you have run code. On a phone or in Chrome and Edge you can install the site like an app. Online you
+always get the newest version. This needs an `https` address such as GitHub Pages.
+
+**Keyboard and screen readers:** everything works without a mouse, also the pictures you can click, and every picture
+of the step-through is described in words.
 
 ## Live group progress (optional, free)
 
@@ -130,17 +143,23 @@ the awkward inputs and 300 random inputs, compares all solutions of a problem wi
 step-through, and writes the files marked "generated" below. If anything disagrees, it says so and leaves that
 problem's old data in place. `python3 tools/build.py lc1` checks one problem only.
 
-- **Problems:** `content/week01.py` to `content/week10.py`. One `p(…)` per problem (task, idea, plan, traps, examples,
-  awkward inputs, a line that makes random inputs, interview questions) and one `sol(…)` per solution.
+- **Problems:** `content/week01.py` to `content/week10.py`. One `p(…)` per problem (task, limits and what they mean,
+  idea, plan, traps, examples, awkward inputs, a line that makes random inputs, interview questions) and one `sol(…)`
+  per solution.
   A comment that starts with `#:` is the sentence shown when that line runs; `{…}` inside it is filled with the live
   value, and `||` separates the text for "yes" from the text for "no". `tools/dsl.py` explains every field.
 - **Templates and cheat sheets:** `content/patterns.py`.
-- **Generated, don't edit:** `assets/js/data.js`, `assets/js/patterns.js`, `assets/js/py-src.js`, `assets/data/*.js`.
+- **Other LeetCode problems** that are mentioned but aren't on the roadmap: `content/others.py` (name, address,
+  difficulty). "LeetCode 16" in any text becomes a link by itself.
+- **Generated, don't edit:** `assets/js/data.js`, `assets/js/patterns.js`, `assets/js/py-src.js`, `assets/data/*.js`,
+  and two lines in `sw.js`.
 - **Running and tracing Python:** `assets/py/harness.py` (the tests, the recorder) and `assets/py/coach.py` (warnings,
   one-change fixes, bug puzzles, speed, code in plain English). The build tool and the browser use the same two files.
-- **Site:** `assets/js/app.js` (pages), `lab.js` (Visualize, Try it, Examples), `viz.js` (draws the step-through),
-  `py.js` (starts and stops Python), `visuals.js` / `visuals2.js` / `visuals3.js` (concept pictures),
-  `group.js` + `config.js` (group and sync).
+- **Site:** `assets/js/app.js` (pages), `store.js` (saving, also with several tabs open), `lab.js` (Visualize, Try it,
+  Examples), `viz.js` (draws the step-through), `py.js` (starts and stops Python), `visuals.js` / `visuals2.js` /
+  `visuals3.js` (concept pictures), `group.js` + `config.js` (group and sync), `sw.js` (the copy for offline use).
+  The build also refreshes the list of files in `sw.js`: run it after changing any file of the site, so that people who
+  are offline get the change too.
 - **Coach:** `coach.js` (chat, offline coach, prompts), `coach-check.js` (understands what you say),
   `coach-data.js` (answers, scripts, glossary), `coach-ai.js` + `workers/` (models and voice).
 

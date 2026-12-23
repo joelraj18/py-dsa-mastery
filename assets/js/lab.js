@@ -337,7 +337,7 @@
     loading(el);
     data(p.id).then((d) => {
       const shows = d.ex.map((e, i) => ({ label: `Example ${i + 1}`, args: e.args, out: e.out }));
-      let args = shows[0].args, want = shows[0].out, own = false, player = null, last = null;
+      let args = shows[0].args, want = shows[0].out, own = false, player = null, last = null, passed = "";
       const tip = "ed-tip" + ++tips;
       el.innerHTML = `
         <div class="try-ed"></div>
@@ -406,15 +406,17 @@
         busy("Checking…");
         const code = ed.get();
         runCheck(p, code, (t) => { const b = spinText(); if (b) b.textContent = t.stage === "tests" ? `Testing: ${t.label}…` : t.stage === "random" ? `Random inputs: ${t.done}/${t.of}…` : t.stage === "package" ? `Loading ${t.label}…` : `Large input (${t.size})…`; }).then((r) => {
-          last = r; out.innerHTML = verdictHTML(p, r);
+          const good = r.ok && (r.speed === "fine" || r.speed === "deep" || !r.big);
+          last = r; passed = code; out.innerHTML = verdictHTML(p, r) + (good ? `<div class="lab-actions"><a class="btn small" data-submit href="${p.url}" target="_blank" rel="noopener">Copy my code and open LeetCode ↗</a></div>` : "");
           if (r.load) ed.mark(r.load.line); else if (r.fail && r.fail.err) ed.mark(r.fail.err.line);
-          if (r.ok && (r.speed === "fine" || r.speed === "deep" || !r.big)) { if (o.onSolved) o.onSolved(code); }
+          if (good && o.onSolved) o.onSolved(code);
           if (o.onCheck) o.onCheck(r, code);
         }, fail);
       }
       el.addEventListener("click", (e) => {
-        const b = e.target.closest("[data-t],[data-seefail]"); if (!b) return;
-        if (b.dataset.t) act(b.dataset.t);
+        const b = e.target.closest("[data-t],[data-seefail],[data-submit]"); if (!b) return;
+        if ("submit" in b.dataset) window.PYDSA_APP.copyText(passed).then(() => window.PYDSA_toast("Your code is copied. Paste it there and submit"), () => window.PYDSA_toast("Copying didn't work: copy your code by hand"));
+        else if (b.dataset.t) act(b.dataset.t);
         else if (last && last.fail) step(last.fail.args, last.fail.want);
       });
     }).catch(() => loadFail(el, () => mountTry(el, p, o)));
