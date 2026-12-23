@@ -911,7 +911,7 @@
   // arrow keys move between a problem's tabs
   document.addEventListener("keydown", (e) => {
     const tb = e.target.closest && e.target.closest('[role="tab"][data-ptab]');
-    if (!tb || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    if (!tb || e.defaultPrevented || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     const all = Array.from(tb.parentElement.querySelectorAll('[role="tab"]'));
     const i = all.indexOf(tb);
     const j = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length;

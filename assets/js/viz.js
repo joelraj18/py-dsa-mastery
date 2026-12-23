@@ -961,6 +961,35 @@
   const pace = () => Math.max(110, Math.min(850, 460 / speedNow()));      // how long one movement takes, in ms
   const onScreen = (x) => x.isConnected && x.getClientRects().length > 0;
 
+  /* ← and → belong to the picture you look at. Inside a picture it takes them itself. Everywhere else on the page they
+     go to the one that fills most of the screen: after opening a link nothing has the focus yet, and Safari never gives
+     it to a button you click. Fields and other things that use the arrows themselves keep them.
+     After a click with the mouse, space plays: it doesn't press the clicked button again. */
+  let mouse = false, last = null;    // mouse: a mouse or finger was used last, not Tab. last: the picture that was used last
+  const byMouse = () => mouse, steppers = new Map();                       // picture → [its step(d), what gets the focus]
+  const steps = (el, step, spot) => { if (step) steppers.set(el, [step, spot]); else steppers.delete(el); };
+  function lookedAt(from) {
+    const page = root.document, box = Array.from(page.querySelectorAll(".cdlg-wrap")).pop() || from.closest(".prob, .viz-card") || page, H = root.innerHeight;
+    let best = null, most = 0.35;    // less than a third of it on the screen: that isn't what you look at
+    Array.from(steppers.keys()).sort((a, b) => (a.compareDocumentPosition(b) & 2 ? 1 : -1)).forEach((el) => {
+      if (!el.isConnected) { steppers.delete(el); return; }
+      const r = el.getBoundingClientRect(), share = r.height && box.contains(el) ? (Math.min(r.bottom, H) - Math.max(r.top, 0)) / Math.min(r.height, H) : 0;
+      if (share > 0.35 && share + (el === last ? 0.3 : 0) > most + 0.01) { most = share + (el === last ? 0.3 : 0); best = el; }
+    });
+    return best;
+  }
+  if (root.document) {
+    root.document.addEventListener("pointerdown", (e) => { mouse = true; steppers.forEach((_, el) => { if (el.contains(e.target)) last = el; }); }, true);
+    root.document.addEventListener("keydown", (e) => { if (e.key === "Tab") mouse = false; }, true);
+    root.document.addEventListener("keydown", (e) => {
+      const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key], t = e.target;
+      if (!d || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !t.closest || t.closest(".coach")) return;
+      const free = t === root.document.body || t === root.document.documentElement || t.id === "app" || t.matches('button, a, summary, input[type="checkbox"]');
+      const el = free && (mouse || !t.matches('[role="tab"]')) && lookedAt(t); if (!el) { mouse = false; return; }
+      const [step, spot] = steppers.get(el); e.preventDefault(); last = el; spot.focus({ preventScroll: true }); step(d);
+    });
+  }
+
   // The height of the highest of these notes. They are tried out in a hidden copy of the note's box
   function noteRoom(note, list) {
     const probe = note.ownerDocument.createElement("div");
@@ -1000,7 +1029,7 @@
     let cur = 0, timer = null, width = 0;
     el.innerHTML = `
       ${marks.length > 1 ? `<div class="sx-pipe dv-marks" role="group" aria-label="Jump to a part of the run">${marks.map((m, k) => `<button class="lab-chip" data-mark="${k}" title="Step ${m[0] + 1}">${esc(m[1])}</button>`).join("")}</div>` : ""}
-      <div class="lab-stage dv-stage">
+      <div class="lab-stage dv-stage" tabindex="-1">
         <div class="lab-head">
           <span class="lab-step"></span>
           <span class="lab-nav">
@@ -1019,7 +1048,7 @@
         </div>
         <div class="dv-legend"><span class="k rd">looked at</span><span class="k wr">changed</span><span class="k at">pointer here</span>${/"win"/.test(J(tr.view || [])) ? '<span class="k in">window</span>' : ""}${/"mark"/.test(J(tr.view || [])) ? '<span class="k mk">best so far</span>' : ""}</div>
       </div>`;
-    const pic = el.querySelector(".dv-pic"), note = el.querySelector(".dv-note"), scrub = el.querySelector(".dv-scrub"), code = el.querySelector(".dv-code"), bPlay = el.querySelector('[data-go="play"]'), bar = el.querySelector(".cl-bar");
+    const pic = el.querySelector(".dv-pic"), note = el.querySelector(".dv-note"), scrub = el.querySelector(".dv-scrub"), code = el.querySelector(".dv-code"), bPlay = el.querySelector('[data-go="play"]'), bar = el.querySelector(".cl-bar"), frame = el.querySelector(".dv-stage");
     const cls = Array.from(el.querySelectorAll(".cl")), chips = Array.from(el.querySelectorAll("[data-mark]"));
     const say = (x) => esc(cut(o.show ? o.show(x) : J(x).replace(/,/g, ", ").replace(/null/g, "None").replace(/true/g, "True").replace(/false/g, "False"), 160));
     const words = (i) => {
@@ -1097,20 +1126,21 @@
       if (k) { e.preventDefault(); stop(); show(cur + k, true); }
       else if (e.key === "Home") { e.preventDefault(); stop(); show(0, true); }
       else if (e.key === "End") { e.preventDefault(); stop(); show(n - 1, true); }
-      else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(); }
+      else if (e.key === " " && (mouse || e.target.tagName !== "BUTTON")) { e.preventDefault(); if (e.target.tagName === "BUTTON") frame.focus({ preventScroll: true }); play(); }
     };
     el.addEventListener("click", onClick);
     el.addEventListener("keydown", onKey);
     el.addEventListener("focusin", onFocus);
     scrub.addEventListener("input", () => { const k = +scrub.value; stop(); show(k, Math.abs(k - cur) === 1); });
-    el.querySelector(".dv-speed").addEventListener("change", (e) => keepSpeed(+e.target.value));
+    el.querySelector(".dv-speed").addEventListener("change", (e) => { keepSpeed(+e.target.value); if (mouse) frame.focus({ preventScroll: true }); });
+    steps(el, (d) => { stop(); show(cur + d, true); }, frame);
     measure();
     show(o.start || 0);
     // the chat opened next to it, the phone was turned, the tab came into view, …
     const watch = root.ResizeObserver ? new ResizeObserver(() => { if (measure()) show(cur); else reach(pic); }) : null; if (watch) watch.observe(pic);
-    return { go: show, stop, destroy() { stop(); if (watch) watch.disconnect(); MOVE.settle(pic); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.removeEventListener("focusin", onFocus); el.innerHTML = ""; } };
+    return { go: show, stop, destroy() { stop(); steps(el); if (watch) watch.disconnect(); MOVE.settle(pic); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.removeEventListener("focusin", onFocus); el.innerHTML = ""; } };
   }
 
-  root.PYDSA_VIZ = { mountPlayer, reach, follow, twins, draw, flights, replay, heads, txt, cellText, md, esc, speedNow, speedBox, keepSpeed, pace, onScreen, noteRoom };
+  root.PYDSA_VIZ = { mountPlayer, reach, follow, twins, draw, flights, replay, heads, txt, cellText, md, esc, speedNow, speedBox, keepSpeed, pace, onScreen, noteRoom, steps, byMouse };
   if (typeof module !== "undefined" && module.exports) module.exports = root.PYDSA_VIZ;
 })(typeof window !== "undefined" ? window : globalThis);

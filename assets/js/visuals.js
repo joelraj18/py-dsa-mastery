@@ -133,7 +133,8 @@
       if (g === "play") { if (timer) stop(); else start(); } else user(g === "first" ? 0 : i + (g === "next" ? 1 : -1));
     });
     range.addEventListener("input", () => { const to = +range.value; stop(); go(to, Math.abs(to - i) === 1); });
-    $(".dv-speed", nav).addEventListener("change", (e) => VIZ.keepSpeed(+e.target.value));
+    $(".dv-speed", nav).addEventListener("change", (e) => { VIZ.keepSpeed(+e.target.value); if (VIZ.byMouse()) stage.focus({ preventScroll: true }); });
+    VIZ.steps(el, (d) => { if (fs.length > 1) user(i + d); }, stage);
     // arrow keys, Home, End and space, as in the player of the problems. A wide picture that you went to with Tab scrolls with them instead
     let wide = false;
     // equally wide rows scroll together. first: the one that is being scrolled, the others only go along
@@ -145,10 +146,10 @@
     }, { capture: true, passive: true });
     el.addEventListener("focusin", (e) => { wide = e.target.matches(".dv-scroll:focus-visible, .vt-wrap:focus-visible"); });
     el.addEventListener("keydown", (e) => {
-      if (wide || fs.length < 2 || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.matches("input, select, textarea")) return;
+      if (wide || fs.length < 2 || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.target.matches("input, select, textarea") && !(e.target === range && e.key === " "))) return;
       const d = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: fs.length - 1 }[e.key];
       if (d !== undefined) { e.preventDefault(); user(d); }
-      else if (e.key === " " && !e.target.closest('button, [role="button"]')) { e.preventDefault(); if (timer) stop(); else start(); }
+      else if (e.key === " " && (VIZ.byMouse() || !e.target.closest('button, [role="button"]'))) { e.preventDefault(); if (e.target.closest("button")) stage.focus({ preventScroll: true }); if (timer) stop(); else start(); }
     });
     // room for the longest note and for the fullest picture, so nothing below them moves
     // The highest picture is one of those with the most in it, with the most text (its tags need a second line) or with the most pointers on one box

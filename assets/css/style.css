@@ -68,7 +68,7 @@
 
 /* ===================== Base ===================== */
 * { box-sizing: border-box; }
-html { scroll-padding-top: calc(var(--tbh, 60px) + 16px); }
+html { scroll-padding-top: calc(var(--tbh, 60px) + 16px); scrollbar-gutter: stable; }  /* room for the scrollbar on short pages too: nothing jumps sideways */
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 15px/1.55 var(--sans);
@@ -1199,7 +1199,7 @@ pre.py { tab-size: 4; }
 .vtext { width: 140px; }
 .cv-note { margin: 0 0 14px; min-height: 45px; line-height: 1.55; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--accent-soft); }
 .viz-explain code, .viz-foot code { overflow-wrap: anywhere; }
-.cv-stage { min-width: 0; outline: none; }
+.cv-stage { min-width: 0; outline: none; } .cv-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 3px; }     /* the keys go here */
 .cv-stage .dv-map { align-items: center; min-height: 32px; } .cv-stage .dv-queue { min-height: 46px; min-width: 100%; }     /* an empty list is as high as a filled one */
 .cv-stage .dv-queue > small:last-child { margin-left: auto; } .cv-path { width: fit-content; }
 .cv-line { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 12px; align-items: center; margin: 7px 0; }
