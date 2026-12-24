@@ -1,0 +1,12 @@
+# The fixed place of every problem in saved progress (the online copy and progress links are a row of bits).
+# tools/build.py adds new problems at the end. Never move or remove an entry, or everyone's progress shifts.
+lc1 lc217 lc242 lc49 lc347 lc238 lc128 lc560 lc53 lc121
+lc125 lc167 lc15 lc11 lc26 lc88 lc643 lc3 lc424 lc209
+lc567 lc76 lc239 lc14 lc344 lc387 lc151 lc5 lc647 lc8
+lc912 lc75 lc56 lc57 lc704 lc35 lc34 lc33 lc153 lc875
+lc20 lc155 lc150 lc496 lc739 lc232 lc206 lc876 lc141 lc21
+lc19 lc234 lc2 lc509 lc50 lc78 lc46 lc77 lc39 lc17
+lc94 lc144 lc102 lc104 lc226 lc100 lc543 lc236 lc98 lc701
+lc215 lc703 lc973 lc23 lc733 lc200 lc547 lc994 lc133 lc207
+lc210 lc743 lc70 lc198 lc322 lc300 lc62 lc1143 lc72 lc416
+lc136 lc55 lc204 rev1 rev2 rev3 rev4 rev5 rev6 rev7

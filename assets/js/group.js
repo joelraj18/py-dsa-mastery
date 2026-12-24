@@ -74,17 +74,22 @@
   const isId = (v) => typeof v === "string" && /^[0-9A-F]{8}$/.test(v);
   const when = (t) => Math.min(+t || 0, Date.now());              // a time from someone else's clock is never in the future
   const cleanProf = (d) => ({
-    code: validCode(d.code) ? normCode(d.code) : "", name: text(d.name, 40), group: text(d.group, 40),
+    code: validCode(d.code) ? normCode(d.code) : "", name: text(d.name, 40),
+    group: typeof d.group === "string" ? text(d.group, 40) : null,     // null: never chosen. "": left on purpose
     members: (Array.isArray(d.members) ? d.members : []).filter((m) => plain(m) && isId(m.id)).map((m) => ({ id: m.id, name: text(m.name, 40), bits: text(m.bits, 200), t: when(m.t) })),
     cloud: plain(d.cloud) && d.cloud.url && d.cloud.key ? { url: String(d.cloud.url), key: String(d.cloud.key) } : null,
     sharePage: d.sharePage !== false,
-    stored: !!d.stored,                                           // this progress was saved online at least once
+    sent: plain(d.sent) ? { name: text(d.sent.name, 40), group: text(d.sent.group, 40), bits: text(d.sent.bits, 200) } : null,      // the online copy as this device last knew it
   });
-  const prof = {}, saved = shared("pydsa.profile", prof, cleanProf, () => { myId = idOf(prof.code); paintChip(); if (groupVisible() && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName)) render(); });
-  const cfg = window.PYDSA_CONFIG || {};
-  if (!prof.code) prof.code = newCode();
-  if (!prof.group && cfg.defaultGroup) prof.group = cfg.defaultGroup;
-  let myId = idOf(prof.code);
+  const cfg = window.PYDSA_CONFIG || {}, sameGroup = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+  let myId = "";
+  const prof = {}, saved = shared("pydsa.profile", prof, cleanProf, () => { settle(); paintChip(); repaint(); });
+  function settle() {
+    if (!prof.code) prof.code = newCode();
+    if (prof.group === null) prof.group = cfg.defaultGroup || "";
+    myId = idOf(prof.code);
+  }
+  settle();
   Object.defineProperty(prof, "id", { get: () => myId });         // follows from the code, so it isn't saved
   const saveProf = () => saved.save();
   saveProf();
@@ -95,14 +100,17 @@
     enc: (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
     dec: (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)),
   };
-  function myBits() {
-    const all = app().ALL, bytes = new Uint8Array(Math.ceil(all.length / 8));
-    all.forEach((p, i) => { if (app().state.done[p.id]) bytes[i >> 3] |= 1 << (i & 7); });
+  // one bit per problem. Its place never changes, also when a problem moves on the roadmap (content/places.txt)
+  const places = () => window.PLACES || app().ALL.map((p) => p.id);
+  function toBits(has) {
+    const all = places(), bytes = new Uint8Array(Math.ceil(all.length / 8));
+    all.forEach((id, i) => { if (has(id)) bytes[i >> 3] |= 1 << (i & 7); });
     return b64u.enc(bytes);
   }
+  const myBits = () => toBits((id) => app().state.done[id]);
   function bitsToSet(bits) {
-    const all = app().ALL, out = new Set();
-    try { const bytes = b64u.dec(bits || ""); all.forEach((p, i) => { if (bytes[i >> 3] & (1 << (i & 7))) out.add(p.id); }); } catch (e) { /* bad bits */ }
+    const known = app().BY_ID, out = new Set();
+    try { const bytes = b64u.dec(bits || ""); places().forEach((id, i) => { if (bytes[i >> 3] & (1 << (i & 7)) && known[id]) out.add(id); }); } catch (e) { /* bad bits */ }
     return out;
   }
   const meMember = () => { const ls = lastSolved(); return { id: prof.id, name: prof.name, bits: myBits(), t: Date.now(), me: true, seen: Date.now(), last: ls.id, lastAt: ls.at }; };
@@ -125,61 +133,98 @@
   const shareLink = () => `${location.origin}${location.pathname}#join/${payload()}`;
 
   /* ---------------- cloud (Supabase RPC over fetch) ---------------- */
-  const sync = { status: "", last: 0, cloudMembers: [], busy: false, off: false, lastPing: 0, lastGroup: 0 };
+  // seen: whose online copy this page has looked at. saved: what that copy holds, as far as this page knows.
+  // sending: what is on its way. n: how many saves this page has started
+  const sync = { status: "", last: 0, cloudMembers: [], off: false, lastPing: 0, lastGroup: 0, lastTry: 0, seen: "", saved: "", sending: "", n: 0 };
   const cloudCfg = () => {
     if (sync.off) return null;
     const c = prof.cloud && prof.cloud.url ? prof.cloud : { url: cfg.supabaseUrl, key: cfg.supabaseAnonKey };
     return c.url && c.key ? { url: c.url.replace(/\/+$/, ""), key: c.key } : null;
   };
-  async function rpc(fn, args, leaving) {
+  async function rpc(fn, args) {
     const c = cloudCfg(); if (!c) throw new Error("not configured");
-    const r = await fetch(`${c.url}/rest/v1/rpc/${fn}`, {
-      method: "POST",
-      // legacy anon keys are JWTs (eyJ…) and also go in Authorization; new sb_publishable_… keys only in apikey
-      headers: Object.assign({ apikey: c.key, "Content-Type": "application/json", Accept: "application/json" },
-        /^eyJ/.test(c.key) ? { Authorization: `Bearer ${c.key}` } : {}),
-      body: JSON.stringify(args), ...(leaving ? { keepalive: true } : {}),        // still sent when you close the page right after a change
-    });
-    const txt = await r.text();
-    if (!r.ok) { let m = txt; try { m = JSON.parse(txt).message || txt; } catch (e) { /* keep text */ } throw new Error(m); }
+    let r, txt;
+    try {
+      r = await fetch(`${c.url}/rest/v1/rpc/${fn}`, {
+        method: "POST",
+        // legacy anon keys are JWTs (eyJ…) and also go in Authorization; new sb_publishable_… keys only in apikey
+        headers: Object.assign({ apikey: c.key, "Content-Type": "application/json", Accept: "application/json" },
+          /^eyJ/.test(c.key) ? { Authorization: `Bearer ${c.key}` } : {}),
+        body: JSON.stringify(args), keepalive: fn === "pydsa_save",                  // still sent when you close the page right after a change
+        signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
+      });
+      txt = await r.text();
+    } catch (e) { throw Object.assign(new Error("no answer"), { offline: true }); }
+    if (!r.ok) { let m = txt || r.status; try { m = JSON.parse(txt).message || m; } catch (e) { /* keep text */ } throw new Error(String(m).slice(0, 200)); }
     return txt ? JSON.parse(txt) : null;
   }
   // schema.sql was never run in that database: keep to sharing by link, and say so on the Group page
   const isMissingFn = (e) => /could not find the function/i.test(e && e.message);
-  const failed = (e) => { if (isMissingFn(e)) { sync.off = true; sync.status = ""; } else sync.status = "Sync failed: " + e.message; };
+  const failed = (e) => {
+    if (isMissingFn(e)) { sync.off = true; sync.status = ""; paintFoot(); return; }
+    sync.status = e.offline ? "No connection to the group right now. Your progress is saved in this browser and is sent later." : "Sync failed: " + e.message;
+  };
   function lastSolved() {
     let id = "", at = 0;
     Object.entries(app().state.done).forEach(([k, v]) => { if (typeof v === "number" && v > 1e12 && v > at) { id = k; at = v; } });
     return { id, at };
   }
-  async function cloudSave(leaving) {
-    if (!cloudCfg()) return;
-    // nothing worth storing yet (no name, nothing solved, no group of their own choosing): don't create a row,
-    // so visitors who only browse don't fill the default group's board
-    const autoGroup = !prof.group || prof.group.toLowerCase() === String(cfg.defaultGroup || "").toLowerCase();
-    if (autoGroup && !prof.name && !prof.stored && !Object.keys(app().state.done).length) { sync.status = "ok"; sync.last = Date.now(); paintSync(); return; }
-    try {
-      const ls = lastSolved();
-      await rpc("pydsa_save", { p_code: prof.code, p_name: prof.name, p_grp: prof.group, p_bits: myBits(), p_solved: Object.keys(app().state.done).length, p_last: ls.id || null, p_last_at: ls.at ? new Date(ls.at).toISOString() : null }, leaving);
-      sync.status = "ok"; sync.last = Date.now();
-      if (!prof.stored) { prof.stored = true; saveProf(); }
-    } catch (e) { failed(e); }
-    paintSync();
-  }
+  const solvedCount = () => app().ALL.filter((p) => app().state.done[p.id]).length;
+  const who = () => { const c = cloudCfg(); return c ? c.url + " " + prof.code : ""; };          // which database, which person
+  const mine = () => ({ name: prof.name, group: prof.group, bits: myBits() }), mark = (m) => JSON.stringify([who(), m.name.trim(), m.group, m.bits]);
+  // Visitors who only look around (no name, nothing solved, no group of their own choosing) get no row,
+  // so they don't fill the board of the default group
+  const worthSaving = () => !!(prof.name || prof.sent || solvedCount() || (prof.group && !sameGroup(prof.group, cfg.defaultGroup)));
+  const unsaved = () => { const m = mark(mine()); return worthSaving() && m !== sync.saved && m !== sync.sending; };
+
+  /* The online copy changes while this device is away: by your other devices, or by a save whose answer never
+     arrived here. So we look at it before we save. What differs from prof.sent was changed on this device and wins;
+     everything else comes from there. A problem you un-ticked without a connection stays un-ticked, and one you
+     solved on your phone arrives. Sync itself never un-ticks anything on a device.
+     The answer: was there an online copy? */
   async function cloudLoadMine() {
-    const rows = await rpc("pydsa_load", { p_code: prof.code });
-    const row = Array.isArray(rows) ? rows[0] : rows;
-    if (!row) return false;
-    if (row.name && !prof.name) prof.name = row.name;
-    if (row.grp && !prof.group) prof.group = row.grp;
-    mergeDone(bitsToSet(row.bits));
-    prof.stored = true;
-    saveProf();
+    const me = who(), n = sync.n, rows = await rpc("pydsa_load", { p_code: prof.code }), row = Array.isArray(rows) ? rows[0] : rows;
+    if (me !== who()) return false;                                // signed in with another code meanwhile
+    if (n !== sync.n) return cloudLoadMine();                      // a save overtook this answer: it may be old
+    sync.seen = me;
+    if (!plain(row)) { sync.saved = ""; return false; }
+    const was = prof.sent, there = { name: text(row.name, 40), group: text(row.grp, 40), bits: text(row.bits, 200) }, news = bitsToSet(there.bits), old = JSON.stringify([prof.name, prof.group]);
+    if (was ? prof.name === was.name : there.name) prof.name = there.name;
+    if (!was || prof.group === was.group) prof.group = there.group;
+    if (was) bitsToSet(was.bits).forEach((id) => { if (!app().state.done[id]) news.delete(id); });
+    prof.sent = there; sync.saved = mark(there); saveProf();
+    mergeDone(news, { [text(row.last_done, 20)]: when(Date.parse(row.last_done_at)) });
+    if (old !== JSON.stringify([prof.name, prof.group])) { sync.cloudMembers = []; sync.lastGroup = 0; paintChip(); repaint(); }
     return true;
   }
+  async function cloudSave() {
+    const me = who(), now = mine(), n = ++sync.n, ls = lastSolved(), was = prof.sent, before = was && bitsToSet(was.bits), m = sync.sending = mark(now);
+    // until the answer is here, the online copy may hold the problems from before or the ones of now
+    prof.sent = was ? { ...was, bits: toBits((id) => before.has(id) || app().state.done[id]) } : now; saveProf();
+    try {
+      await rpc("pydsa_save", { p_code: prof.code, p_name: now.name, p_grp: now.group, p_bits: now.bits, p_solved: solvedCount(), p_last: ls.id || null, p_last_at: ls.at ? new Date(ls.at).toISOString() : null });
+      if (n === sync.n && me === who()) { prof.sent = now; sync.saved = m; saveProf(); }
+    } finally { if (n === sync.n) sync.sending = ""; }
+  }
+  async function syncStep(leaving) {
+    if (!cloudCfg()) return false;
+    let found = false; sync.lastTry = Date.now();
+    try {
+      if (!leaving) found = await cloudLoadMine();
+      if (sync.seen !== who()) return false;                       // closing before we know what is there (the next visit sends it), or signed in as someone else
+      if (unsaved()) await cloudSave();
+      sync.status = "ok"; sync.last = Date.now();
+    } catch (e) { failed(e); }
+    paintSync();
+    return found;
+  }
+  // One after the other, so an old answer never undoes something newer. leaving: the page is being closed or hidden,
+  // so there is no time to wait or to look at the online copy first
+  let turn = Promise.resolve();
+  const cloudSync = (leaving) => (turn = leaving ? Promise.all([turn, syncStep(true)]) : turn.then(() => syncStep(false)));
   async function cloudGroup() {
     if (!cloudCfg() || !prof.group) { sync.cloudMembers = []; return; }
-    const rows = await rpc("pydsa_group", { p_grp: prof.group });
+    const g = prof.group, rows = await rpc("pydsa_group", { p_grp: g }); if (g !== prof.group) return;      // joined another group meanwhile
     sync.cloudMembers = (rows || []).filter((r) => r && isId(r.id)).map((r) => ({ id: r.id, name: text(r.name, 40), bits: text(r.bits, 200), t: when(Date.parse(r.updated_at)), cloud: true,
       seen: when(Date.parse(r.last_seen)), page: text(r.page, 80), last: text(r.last_done, 20), lastAt: when(Date.parse(r.last_done_at)) }));
     sync.lastGroup = Date.now();
@@ -188,7 +233,7 @@
   /* ---------------- online status ---------------- */
   const ONLINE_MS = 150 * 1000;   // seen in the last 2.5 minutes = online (the site checks in every minute)
   const PING_MS = 60 * 1000;
-  const isOnline = (m) => m.me || (m.seen && Date.now() - m.seen < ONLINE_MS);
+  const isOnline = (m) => m.me ? !!cloudCfg() && sync.status === "ok" : !!m.seen && Date.now() - m.seen < ONLINE_MS;
   // where you are, as a short route like "p/lc3" (never the #join/... payload)
   function pageToken() {
     let h = location.hash.replace(/^#/, "") || "roadmap";
@@ -212,8 +257,10 @@
   const groupVisible = () => { const v = document.getElementById("view-group"); return !!v && !v.hidden; };
   async function tick(force) {
     if (!cloudCfg() || document.hidden) return;
-    const now = Date.now();
-    if (force || now - sync.lastPing >= PING_MS - 2000) ping();
+    const now = Date.now(), due = (t) => now - t >= PING_MS - 2000;
+    if (force || due(sync.lastPing)) ping();
+    // something isn't saved yet, or you come back and may have solved more on another device
+    if (due(sync.lastTry) && (force || sync.seen !== who() || unsaved())) cloudSync();
     // the board refreshes every 20 s while you look at it, every minute otherwise (for the tab badge)
     const every = groupVisible() ? 20000 : PING_MS;
     if (prof.group && (force || now - sync.lastGroup >= every - 2000)) {
@@ -233,23 +280,41 @@
   function paintLive() {
     paintBadge();
     if (!groupVisible()) return;
-    const b = document.getElementById("grp-board"), f = document.getElementById("grp-feed");
+    const b = document.getElementById("grp-board"), f = document.getElementById("grp-feed"), n = document.getElementById("me-solved");
     if (!b) { render(); return; }
-    const members = boardMembers();
-    b.innerHTML = boardHTML(members);
-    if (f) f.innerHTML = feedHTML(members);
+    const members = boardMembers(), put = (el, html) => { if (el && el._html !== html) { el.innerHTML = html; el._html = html; } };
+    keepFocus(() => { put(b, boardHTML(members)); put(f, feedHTML(members)); });
+    if (n) n.textContent = solvedCount();
     paintSync();
+  }
+  // a keyboard user stays on the same button when the part around it is painted again
+  function keepFocus(paint) {
+    const v = document.getElementById("view-group"), at = document.activeElement, d = at && at !== document.body && v.contains(at) ? at.dataset : null, href = d && at.getAttribute("href");
+    const same = !d ? "" : at.id ? "#" + at.id : d.g ? `[data-g="${d.g}"]${d.id ? `[data-id="${d.id}"]` : ""}` : href ? `a[href="${href}"]` : "";
+    paint();
+    const again = same && !v.contains(document.activeElement) && v.querySelector(same); if (again) again.focus({ preventScroll: true });
+  }
+  // answers came in while the page is open: show them, but leave alone what is being typed
+  function repaint() {
+    if (!groupVisible()) return;
+    if (/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName)) { paintLive(); return; }
+    const typed = [...document.querySelectorAll("#view-group .code-row input, #view-group .cloud-setup input")].filter((i) => i.value !== i.defaultValue).map((i) => [i.id, i.value]);
+    const open = !!document.querySelector("#view-group .cloud-setup[open]"), code = document.getElementById("me-code"), shown = !!code && !code.classList.contains("secret");
+    render();
+    typed.forEach(([id, v]) => { const i = document.getElementById(id); if (i) i.value = v; });
+    if (open) document.querySelector("#view-group .cloud-setup").open = true;
+    if (shown) document.querySelector('[data-g="toggle-code"]').click();
   }
   let saveTimer = null;
   function onProgress() {
     paintChip();
     if (!cloudCfg()) return;
-    clearTimeout(saveTimer); saveTimer = setTimeout(() => flush(false), 1500);
+    clearTimeout(saveTimer); saveTimer = setTimeout(() => { if (unsaved()) cloudSync(); }, 1500);
   }
-  function flush(leaving) { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; cloudSave(leaving); } }
-  function mergeDone(set) {
+  function leave() { if (cloudCfg() && unsaved()) cloudSync(true); }
+  function mergeDone(set, dates = {}) {
     const st = app().state; let added = 0;
-    set.forEach((id) => { if (!st.done[id]) { st.done[id] = 1; added++; } });     // 1 = solved, but we don't know when
+    set.forEach((id) => { if (!st.done[id]) { st.done[id] = dates[id] || 1; added++; } });     // 1 = solved, but we don't know when
     if (added) { app().save(); app().refresh(); }
     return added;
   }
@@ -259,6 +324,10 @@
     const el = document.getElementById("me-chip"); if (!el) return;
     el.innerHTML = `${avatar(prof, 24)}<span class="me-name">${esc(prof.name || fmtId(prof.id))}</span>`;
     el.title = `You: ${prof.name ? prof.name + " · " : ""}ID ${fmtId(prof.id)}. Open the Group page.`;
+  }
+  // the line at the bottom of the site that says where your progress is kept
+  function paintFoot() {
+    const el = document.getElementById("foot-sync"); if (el) el.textContent = cloudCfg() ? " What you solved is also saved online, for your group and your other devices (see the Group page)." : "";
   }
 
   /* ---------------- Group page ---------------- */
@@ -291,7 +360,7 @@
   }
 
   function statusHTML(m) {
-    if (m.me) return `<span class="muted">${fmtId(m.id)}</span>${cloudCfg() ? ` · <span class="st-on">● online</span>` : ""}`;
+    if (m.me) return `<span class="muted">${fmtId(m.id)}</span>${isOnline(m) ? ` · <span class="st-on">● online</span>` : ""}`;
     if (isOnline(m)) {
       const where = describePage(m.page);
       return `<span class="st-on" title="ID ${fmtId(m.id)}">● Online${where ? ` · <span class="where">${esc(where)}</span>` : ""}</span>`;
@@ -309,13 +378,13 @@
         <div class="board-legend"><span class="muted">Weeks</span>${W.map((w) => `<span class="wk-h" title="Week ${w.n}: ${esc(w.title)}">${w.n}</span>`).join("")}</div>
         ${members.map((m, i) => `
           <div class="brow ${m.me ? "me" : ""}">
-            <span class="rank">${i + 1}</span><span class="av-wrap ${isOnline(m) && (cloud || !m.me) ? "on" : ""}">${avatar(m)}</span>
+            <span class="rank">${i + 1}</span><span class="av-wrap ${isOnline(m) ? "on" : ""}">${avatar(m)}</span>
             <div class="who"><b>${esc(m.name || "Anonymous")}${m.me ? " (you)" : ""}</b><span class="st">${statusHTML(m)}</span></div>
             <div class="bwrap"><div class="bbar"><i style="width:${(100 * m.solved / total).toFixed(1)}%"></i></div><span class="bnum">${m.solved}/${total}</span></div>
             <div class="wcells">${m.weeks.map((f, wi) => `<span class="wcell" style="--f:${f.toFixed(2)}" title="Week ${wi + 1}: ${Math.round(f * 100)}%"></span>`).join("")}</div>
             ${m.me || m.cloud ? `<span></span>` : `<button class="icon-btn small" data-g="remove" data-id="${m.id}" title="Remove from my board" aria-label="Remove">✕</button>`}
           </div>`).join("")}
-        ${members.length < 2 ? `<p class="hint">Only you so far. ${cloud && prof.group ? `Send friends the site link: they join <b>${esc(prof.group)}</b> automatically or by typing it in.` : "Send your progress link to a friend and ask for theirs."}</p>` : ""}`;
+        ${members.length < 2 ? `<p class="hint">Only you so far. ${!cloud || !prof.group ? "Send your progress link to a friend and ask for theirs." : sameGroup(prof.group, cfg.defaultGroup) ? "Send friends the link to this site. They show up here once they solve a problem or enter a name." : `Send friends the link to this site and the group name <b>${esc(prof.group)}</b>. They type it in on this page.`}</p>` : ""}`;
   }
   // most recent solve of each person (last 14 days)
   function feedHTML(members) {
@@ -332,12 +401,11 @@
   function render() {
     const el = document.getElementById("view-group"); if (!el) return;
     const total = app().ALL.length, cloud = !!cloudCfg();
-    const members = boardMembers();
-    el.innerHTML = `
+    const members = boardMembers(), html = `
       <div class="view-head">
         <h1>Study group</h1>
         <p>Everyone gets a unique ID. Add your name if you want, share your progress, and see how the group is doing.
-        ${cloud ? "Live sync is on: progress updates automatically." : "Share your link with friends; open theirs to add them to your board."}</p>
+        ${cloud ? "Live sync is on: your ID, your name and which problems you solved are saved online, and everyone in your group sees them. Notes and code stay in this browser." : "Share your link with friends; open theirs to add them to your board."}</p>
       </div>
       ${pending ? pendingHTML(pending) : ""}
       <div class="grp-grid">
@@ -355,19 +423,19 @@
             <button class="btn primary" data-g="copy-link">🔗 Copy my progress link</button>
             <button class="btn" data-g="copy-payload">Copy progress code</button>
           </div>
-          <p class="hint">Solved <b>${Object.keys(app().state.done).length}/${total}</b>. Your link holds your ID, name and which problems you solved (no notes).</p>
+          <p class="hint">Solved <b><span id="me-solved">${solvedCount()}</span>/${total}</b>. Your link holds your ID, name and which problems you solved (no notes).</p>
         </section>
         <section class="card">
           <h2>Join or add people</h2>
           ${cloud ? `<label class="field"><span>Group name (everyone who uses the same name sees each other)</span>
-            <div class="code-row"><input id="grp-name" maxlength="40" placeholder="e.g. dsa-squad-2026" value="${esc(prof.group)}"><button class="btn primary small" data-g="join-group">Join</button></div></label>
+            <div class="code-row"><input id="grp-name" maxlength="40" placeholder="e.g. dsa-squad-2026" value="${esc(prof.group)}"><button class="btn primary small" data-g="join-group">Join</button>${prof.group ? `<button class="btn small" data-g="leave-group">Leave</button>` : ""}</div></label>
             <div id="sync-status" class="sync"></div>` : ""}
           <label class="field"><span>Paste a friend's progress link or code</span>
             <div class="code-row"><input id="add-payload" placeholder="https://…#join/…  or  PYDSP-…"><button class="btn small" data-g="add-payload">Add</button></div></label>
           <label class="field"><span>Use your access code from another device</span>
             <div class="code-row"><input id="use-code" placeholder="PYDS-XXXX-XXXX-XXXX"><button class="btn small" data-g="use-code">Sign in</button></div></label>
           ${sync.off ? `<p class="hint warn">Live sync is switched on in the settings, but the database isn't ready: run <code>supabase/schema.sql</code> in its SQL editor and reload. Until then, share your link.</p>` : ""}
-          <details class="cloud-setup"><summary>${cloud ? "Live sync settings" : "Turn on live sync (optional, free)"}</summary>
+          <details class="cloud-setup"><summary id="cl-sum">${cloud ? "Live sync settings" : "Turn on live sync (optional, free)"}</summary>
             <p class="hint">Live sync needs a free <a href="https://supabase.com" target="_blank" rel="noopener">Supabase</a> project. Run <code>supabase/schema.sql</code> from this repo in its SQL editor, then paste the project URL and publishable key here, or put them in <code>assets/js/config.js</code> so every visitor gets them.</p>
             <label class="field"><span>Project URL</span><input id="cl-url" placeholder="https://xxxx.supabase.co" value="${esc((prof.cloud && prof.cloud.url) || "")}"></label>
             <label class="field"><span>Publishable key (sb_publishable_…) or legacy anon key (eyJ…)</span><input id="cl-key" placeholder="sb_publishable_…" value="${esc((prof.cloud && prof.cloud.key) || "")}"></label>
@@ -377,6 +445,7 @@
       </div>
       <section class="card board" id="grp-board">${boardHTML(members)}</section>
       ${cloud && prof.group ? `<section class="card feed" id="grp-feed">${feedHTML(members)}</section>` : ""}`;
+    keepFocus(() => { el.innerHTML = html; });
     paintSync();
   }
   function pendingHTML(m) {
@@ -397,17 +466,27 @@
   const toast = (s) => (window.PYDSA_toast ? window.PYDSA_toast(s) : null);
   const copy = (txt, msg) => app().copyText(txt).then(() => toast(msg), () => { prompt("Copy this:", txt); });
 
-  async function refreshCloud(loadMine) {
-    if (!cloudCfg()) return;
+  async function refreshCloud() {
+    if (!cloudCfg()) return false;
     sync.status = ""; paintSync();
-    try {
-      if (loadMine) await cloudLoadMine();
-      await cloudSave();
-      await cloudGroup();
-    } catch (e) { failed(e); }
-    if (!document.getElementById("view-group").hidden) render();
-    paintBadge();
+    const found = await cloudSync();
+    try { await cloudGroup(); } catch (e) { failed(e); }
+    repaint(); paintBadge();
+    return found;
   }
+  // forget what we knew about the online copy: another code, or another database
+  const newStart = () => { prof.sent = null; sync.seen = sync.saved = ""; sync.cloudMembers = []; };
+  async function signIn(code) {
+    // one person, one line on the board: the ID this device had so far leaves its group
+    const old = cloudCfg() && prof.sent ? { p_code: prof.code, p_name: prof.name, p_grp: "", p_bits: myBits(), p_solved: solvedCount() } : null;
+    prof.code = code; myId = idOf(code); newStart(); saveProf(); paintChip(); render();
+    toast(`Signed in as ${fmtId(prof.id)}`);
+    if (!cloudCfg()) return;
+    if (old) turn = turn.then(() => rpc("pydsa_save", old)).catch(() => { /* then the old line stays */ });
+    if (!(await refreshCloud()) && sync.status === "ok") toast("There is no saved progress for this code yet. If you expected some, check the code.", { label: "OK", fn() {}, ms: 15000 });
+  }
+  // a code typed by hand: small letters, missing dashes, O for 0 and I or L for 1 (real codes have no I, L, O or U)
+  const typedCode = (s) => { const t = String(s).toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/^PYDS/, "").replace(/O/g, "0").replace(/[IL]/g, "1"); return `PYDS-${t.slice(0, 4)}-${t.slice(4, 8)}-${t.slice(8)}`; };
 
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-g]"); if (!b) return;
@@ -423,16 +502,17 @@
       addMember(m); toast(`Added ${m.name || fmtId(m.id)}`); render();
     }
     if (a === "use-code") {
-      const c = normCode(document.getElementById("use-code").value);
+      const c = typedCode(document.getElementById("use-code").value);
       if (!validCode(c)) { toast("Access codes look like PYDS-XXXX-XXXX-XXXX"); return; }
       if (c === prof.code) { toast("That's already your code"); return; }
-      if (!confirm(`Switch this device to ID ${fmtId(idOf(c))}? Progress already on this device is kept and merged.`)) return;
-      prof.code = c; myId = idOf(c); prof.stored = false; saveProf(); paintChip();
-      toast(`Signed in as ${fmtId(prof.id)}`);
-      if (cloudCfg()) refreshCloud(true); else render();
+      if (!confirm(`Switch this device to ID ${fmtId(idOf(c))}? Progress already on this device is kept and merged.${cloudCfg() && prof.sent ? ` Your ID so far, ${fmtId(prof.id)}, leaves the board.` : ""}`)) return;
+      signIn(c);
     }
-    if (a === "join-group") { prof.group = document.getElementById("grp-name").value.trim().toLowerCase(); saveProf(); refreshCloud(false); toast(prof.group ? `Joined group “${prof.group}”` : "Left the group"); }
-    if (a === "refresh") refreshCloud(false);
+    if (a === "join-group" || a === "leave-group") {
+      prof.group = a === "leave-group" ? "" : document.getElementById("grp-name").value.trim().toLowerCase(); saveProf();
+      sync.cloudMembers = []; render(); refreshCloud(); toast(prof.group ? `Joined group “${prof.group}”` : "Left the group");
+    }
+    if (a === "refresh") refreshCloud();
     if (a === "remove") { prof.members = prof.members.filter((m) => m.id !== b.dataset.id); sync.cloudMembers = sync.cloudMembers.filter((m) => m.id !== b.dataset.id); saveProf(); render(); }
     if (a === "accept" && pending) { addMember(pending); toast(`Added ${pending.name || fmtId(pending.id)}`); pending = null; render(); }
     if (a === "restore" && pending) { const n = mergeDone(pending.set); toast(`Merged: ${n} problem(s) added`); pending = null; render(); }
@@ -440,9 +520,13 @@
     if (a === "save-cloud") {
       const url = document.getElementById("cl-url").value.trim(), key = document.getElementById("cl-key").value.trim();
       if (!/^https:\/\/.+/.test(url) || key.length < 20) { toast("Enter the https URL and the publishable / anon key"); return; }
-      prof.cloud = { url, key }; sync.off = false; saveProf(); render(); refreshCloud(true);
+      prof.cloud = { url, key }; sync.off = false; newStart(); saveProf(); paintFoot(); render(); refreshCloud();
     }
-    if (a === "clear-cloud") { prof.cloud = null; sync.off = false; saveProf(); sync.cloudMembers = []; render(); }
+    if (a === "clear-cloud") { prof.cloud = null; sync.off = false; newStart(); saveProf(); paintFoot(); render(); refreshCloud(); }
+  });
+  // Enter in a field does what the button next to it does
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches && e.target.matches("#view-group .code-row input")) e.target.parentElement.querySelector("button").click();
   });
   document.addEventListener("change", (e) => {
     if (e.target.id === "me-share-page") { prof.sharePage = e.target.checked; saveProf(); ping(); }
@@ -466,11 +550,12 @@
   // tell the group where you went, once you've stayed on a page for a few seconds
   function moved() { clearTimeout(pageTimer); pageTimer = setTimeout(ping, 4000); }
   function boot() {
-    paintChip();
-    if (cloudCfg()) refreshCloud(true).then(() => ping());
+    paintChip(); paintFoot();
+    if (cloudCfg()) refreshCloud().then(() => ping());
     setInterval(() => tick(false), 10000);
-    document.addEventListener("visibilitychange", () => { if (document.hidden) flush(true); else tick(true); });
-    window.addEventListener("pagehide", () => flush(true));
+    document.addEventListener("visibilitychange", () => { if (document.hidden) leave(); else tick(true); });
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("online", () => { sync.lastTry = 0; tick(true); });
     window.addEventListener("hashchange", moved);
   }
 

@@ -1,9 +1,10 @@
 -- =========================================================================
--- Python DSA Mastery: optional live group progress (Supabase / any PostgreSQL 13+)
--- Run in the Supabase SQL editor. Then put the project URL and the
--- publishable key in assets/js/config.js. Safe to run again: it keeps your
--- data. It can share a Supabase project with SQL Mastery: every name here
--- starts with pydsa_, so the two never touch each other.
+-- Python DSA Mastery: live group progress (Supabase / any PostgreSQL 13+)
+-- Run all of it once in the Supabase SQL editor of the project whose URL and
+-- publishable key are in assets/js/config.js. The last line then answers
+-- "Ready". Safe to run again: it keeps your data. It can share a Supabase
+-- project with SQL Mastery: every name here starts with pydsa_, so the two
+-- never touch each other.
 --
 -- The table is locked (row level security, no policies). Visitors can only
 -- call the four functions below:
@@ -79,10 +80,20 @@ begin
   return v_id;
 end $$;
 
+-- the first version of this file returned fewer columns here. PostgreSQL can't change that in place, so the old
+-- function goes first (functions hold no data)
+do $$ begin
+  if exists (select 1 from pg_proc where oid = to_regprocedure('public.pydsa_load(text)')
+             and pg_get_function_result(oid) not like '%last_done%') then
+    execute 'drop function public.pydsa_load(text)';
+  end if;
+end $$;
+
 create or replace function public.pydsa_load(p_code text)
-returns table (id text, name text, grp text, bits text, solved int, updated_at timestamptz)
+returns table (id text, name text, grp text, bits text, solved int, updated_at timestamptz,
+               last_done text, last_done_at timestamptz)
 language sql stable security definer set search_path = public, pg_temp as $$
-  select p.id, p.name, p.grp, p.bits, p.solved, p.updated_at
+  select p.id, p.name, p.grp, p.bits, p.solved, p.updated_at, p.last_done, p.last_done_at
   from pydsa_progress p
   where p.id = pydsa_id(p_code) and p.key_hash = pydsa_key(p_code)
 $$;
@@ -108,15 +119,23 @@ language sql volatile security definer set search_path = public, pg_temp as $$
    where id = pydsa_id(p_code) and key_hash = pydsa_key(p_code)
 $$;
 
+-- Supabase lets visitors call every new function, so the two helpers are closed for them by name
+revoke all on function public.pydsa_id(text) from public;
+revoke all on function public.pydsa_key(text) from public;
 revoke all on function public.pydsa_save(text, text, text, text, int, text, timestamptz) from public;
 revoke all on function public.pydsa_load(text) from public;
 revoke all on function public.pydsa_group(text) from public;
 revoke all on function public.pydsa_ping(text, text) from public;
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'revoke all on function public.pydsa_id(text), public.pydsa_key(text) from anon, authenticated';
     execute 'grant execute on function public.pydsa_save(text, text, text, text, int, text, timestamptz) to anon, authenticated';
     execute 'grant execute on function public.pydsa_load(text) to anon, authenticated';
     execute 'grant execute on function public.pydsa_group(text) to anon, authenticated';
     execute 'grant execute on function public.pydsa_ping(text, text) to anon, authenticated';
   end if;
 end $$;
+
+notify pgrst, 'reload schema';      -- the website can use the functions at once
+
+select 'Ready: the Python DSA group board can use this database.' as result;

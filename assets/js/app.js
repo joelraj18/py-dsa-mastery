@@ -65,7 +65,7 @@
     last: BY_ID[d.last] ? d.last : "",                                   // the problem that was opened last
   });
   const state = {};
-  const saved = shared("pydsa.state", state, cleanState, () => fromElsewhere());
+  const saved = shared("pydsa.state", state, cleanState, () => fromElsewhere(true));
   // a bar that stays: this message must not be missed
   const save = () => {
     const ok = saved.save(), bar = $("#nosave"); if (ok) { if (bar) bar.remove(); return; }
@@ -131,7 +131,8 @@
   window.PYDSA_codeBox = codeBox;
 
   /* ---------------- progress ---------------- */
-  function updateProgress() {
+  // quiet: another tab changed it, and that tab tells the group
+  function updateProgress(quiet) {
     const n = ALL.filter((p) => state.done[p.id]).length;
     $("#progress-text").textContent = `${n}/${ALL.length}`;
     $("#progress-fill").style.width = (100 * n / ALL.length) + "%";
@@ -142,7 +143,7 @@
       $$(`[data-weekdone="${w.n}"]`).forEach((el) => (el.hidden = d === w.problems.length));
     });
     paintNext();
-    if (GROUP) GROUP.onProgress();
+    if (GROUP && !quiet) GROUP.onProgress();
   }
   // bring a row up to date (tick, star, note) without touching its open panel
   function paintRow(id) {
@@ -157,11 +158,11 @@
     if (n && !(document.hasFocus() && n === document.activeElement) && n.value !== text) n.value = text;
   }
   // another tab, a friend's sync or an import changed something
-  function fromElsewhere() {
+  function fromElsewhere(quiet) {
     document.body.classList.toggle("practice", !!state.practice);
     const t = $("#practice-toggle"); if (t && t.checked !== !!state.practice) { t.checked = !!state.practice; if (rendered.roadmap) renderProblemLists(); }
     ALL.forEach((p) => { if (p.revision && ui.open.has(p.id)) rerenderProblem(p.id); else paintRow(p.id); });
-    updateProgress(); applyFilters();
+    updateProgress(quiet); applyFilters();
     if (!$("#view-review").hidden) renderReview();
   }
   // tick a problem (from the checkbox, a passed check, or the coach)
@@ -891,7 +892,7 @@
   /* ---------------- boot ---------------- */
   window.PYDSA_APP = {
     ALL, LC, WEEKS, state, save, BY_ID, PAT_BY_ID, VIZ_BY_ID, PAT2VIZ, toast, startTimer, minutes, label, solved, setDone, copyText,
-    refresh: fromElsewhere, lcLinks,
+    refresh: () => fromElsewhere(), lcLinks,
     // only the small coach counters of the rows
     refreshCoach(id) { const b = document.querySelector(`#prob-${CSS.escape(id)} .coach-btn`); if (b) b.outerHTML = coachBtn(BY_ID[id]); },
     isLocked: (p) => !!state.practice && !ui.revealed.has(p.id),

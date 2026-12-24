@@ -86,8 +86,8 @@ No build step to use it, no dependencies: plain HTML/CSS/JS, so it runs straight
   - Rooms are saved in your browser. ⋯ menu: all rooms, export a chat as Markdown, clear a chat, manage models.
 - **Review**: one problem at a time to solve from memory, from the pool you pick (not solved, due, starred, solved, all).
 - **Group**: everyone gets a public ID (e.g. `3FA9-C21B`), a private access code (`PYDS-XXXX-XXXX-XXXX`) and an
-  optional name. Share your progress link; opening a friend's link adds them to your board. With live sync turned on
-  (below), everyone with the same group name sees each other, who is online now, and the latest solves.
+  optional name. With live sync (below) everyone with the same group name sees each other, who is online now, and the
+  latest solves. Without it, share your progress link; opening a friend's link adds them to your board.
 
 Progress, stars, notes and your code are stored in your browser. Use *Export progress* in the footer to back them up
 or move them to another browser. *Import* adds to what is already there and never overwrites your own code; it can be
@@ -101,20 +101,36 @@ always get the newest version. This needs an `https` address such as GitHub Page
 **Keyboard and screen readers:** everything works without a mouse, also the pictures you can click, and every picture
 of the step-through is described in words.
 
-## Live group progress (optional, free)
+## Live group progress
 
-Share links work with no setup. For automatic sync across people and devices:
+Progress syncs across people and devices through a small free [Supabase](https://supabase.com) database. The settings
+are in [`assets/js/config.js`](assets/js/config.js): here the project that SQL Mastery uses too (the names don't
+clash). One step is needed once per database:
 
-1. Create a free project at [supabase.com](https://supabase.com), or use the one you already have for SQL Mastery
-   (the names don't clash).
-2. In its **SQL editor**, run [`supabase/schema.sql`](supabase/schema.sql). It creates one locked table and the
-   functions `pydsa_save`, `pydsa_load`, `pydsa_group` and `pydsa_ping`. Visitors can only call those functions; a row
-   can only be changed with the access code that created it. You can run the file again at any time: it keeps the data.
-3. In **Project Settings → API Keys**, copy the project URL and the **publishable** key (`sb_publishable_…`; the older
-   `anon` key also works) into [`assets/js/config.js`](assets/js/config.js), commit and push. Never put a secret or
-   `service_role` key there: everyone can read this file.
+- In the **SQL editor** of that project, run all of [`supabase/schema.sql`](supabase/schema.sql). It answers *Ready*. It
+  creates one locked table and the functions `pydsa_save`, `pydsa_load`, `pydsa_group` and `pydsa_ping`. Visitors can
+  only call those functions; a row can only be changed with the access code that created it. You can run the file again
+  at any time: it keeps the data.
 
-(Anyone can also paste a URL and key on the Group page to try it without editing the repo.)
+Until then the site works without the database: people share links, and the Group page says what is missing.
+
+For a copy of this site with its own database, create a project, run the same file there, and put its URL and
+**publishable** key (**Project Settings → API Keys**, `sb_publishable_…`; the older `anon` key also works) into
+`config.js`. Never put a secret or `service_role` key there: everyone can read this file. Leave both empty to do without
+a database. (Anyone can also paste a URL and key on the Group page to try it without editing the repo.)
+
+How it behaves:
+
+- What is stored: the public ID, a fingerprint of the access code, the name, the group, which problems are solved, the
+  latest solve, and when and on which page someone was last seen (the page can be switched off on the Group page). Notes,
+  stars and code stay in the browser. Visitors who only look around aren't stored.
+- Someone who solves a problem or enters a name shows up in the group `defaultGroup` of `config.js`. *Leave* on the Group
+  page ends that, and it stays that way.
+- *Sign in* with your access code on a second device merges the progress of both. Sync adds solved problems but never
+  un-ticks any: after a *Reset*, reset your other devices too, or they bring their progress back.
+- Changes made without a connection are sent later. A reset or an un-ticked problem stays, also when it couldn't be sent.
+- Saved progress is a row of bits. `content/places.txt` gives every problem its fixed place in it, and the build adds new
+  problems at the end. So problems can be added, moved or taken off the roadmap without shifting anyone's progress.
 
 ## Publish on GitHub Pages
 
